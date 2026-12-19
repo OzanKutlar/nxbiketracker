@@ -19,4 +19,7 @@ typedef struct {
 
 // Push only distinct frames, timestamped with the same monotonic clock.
 void heart_feed(HeartReading *h, uint64_t ms, float intensity);
+// Produce centered, smoothed samples for the display only. The estimator
+// evaluates unscaled data and never infers a beat from the plot.
+unsigned heart_wave(const HeartReading *h, float *out, unsigned capacity);
 const char *heart_message(HeartStatus state);

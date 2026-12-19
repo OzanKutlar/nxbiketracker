@@ -128,6 +128,12 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertTrue(any("scr=3" in f and "ir=0" in f for f in frames))
         self.assertTrue(all("checks=0" in f and "hist=0" in f for f in frames if f.startswith("UI ")))
 
+    def test_closeup_by_button_and_touch(self):
+        frames = self.run_scenario("pulse-closeup")
+        self.assertTrue(any("scr=5" in f and "starts=1 ir=1" in f for f in frames))
+        self.assertTrue(any("scr=5" in f and "starts=2 ir=1" in f for f in frames))
+        self.assertTrue(any("scr=0" in f and "starts=2 ir=0 checks=0" in f for f in frames))
+
     def test_successful_standalone_check_is_discarded(self):
         frames = self.run_scenario("pulse-isolation")
         self.assertTrue(any("scr=3" in f and "starts=1 ir=0 checks=0" in f for f in frames))

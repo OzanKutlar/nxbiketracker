@@ -466,6 +466,7 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 480, false);
     } else if (w->screen == SCREEN_HEARTBEAT) {
         bx = draw_button_hint(c, bx, y + 15, "A", "Test / Retry", COL_GREEN_HI);
+        bx = draw_button_hint(c, bx, y + 15, "X", "Close-up", COL_SKY);
         (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_SKY);
         const char *hint = vm->status_toast[0] ? vm->status_toast : "Up/Down to select  *  Left/Right to change";
         ui_font_draw(c, 704, y + 21, hint, 17, UI_FONT_REGULAR, COL_MUTED, 255, 530, false);
@@ -727,36 +728,95 @@ static void draw_profile(Canvas *c, const UiViewModel *vm) {
     ui_font_draw_centered(c, SUB_RELOAD_X + SUB_RELOAD_W / 2, SUB_BTN_Y + 16,
                           vm->camera && vm->camera->reading.status != HR_IDLE ? "Retry test (A)" : "Start test (A)",
                           19, UI_FONT_BOLD, COL_WHITE, 255, false);
+    fill_round_rect(c, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H, 12, COL_BTN, 255);
+    stroke_round_rect(c, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H, 12, 1.5f, COL_SKY, 185);
+    ui_font_draw_centered(c, SUB_RESET_X + SUB_RESET_W / 2, SUB_BTN_Y + 16, "Close-up test (X)",
+                          19, UI_FONT_BOLD, COL_WHITE, 255, false);
+}
+
+// The upper tail of a repositioning spike should not set the vertical
+// scale for the whole chart. Use the 90th percentile of absolute changes.
+static float trace_scale(const float *v, unsigned n, float level) {
+    float sorted[4 * HR_HZ];
+    if (!n || n > 4 * HR_HZ) return 1;
+    for (unsigned i = 0; i < n; ++i) {
+        float value = absf(v[i]);
+        unsigned j = i;
+        for (; j > 0 && sorted[j - 1] > value; --j) sorted[j] = sorted[j - 1];
+        sorted[j] = value;
+    }
+    float scale = sorted[(n - 1) * 9 / 10] * 1.35f;
+    float floor = level * 0.00015f + 0.000001f;
+    return scale > floor ? scale : floor;
 }
 
 static void draw_ir_trace(Canvas *c, const HeartReading *h) {
-    enum { X = 698, Y = 296, W = 520, H = 128 };
+    enum { X = 698, Y = 296, W = 520, H = 128, SAMPLES = HR_HZ * 4 };
     fill_round_rect(c, X, Y, W, H, 12, COL_BLACK, 112);
-    for (int i = 1; i < 8; ++i) fill_rect(c, X + i * W / 8, Y + 6, 1, H - 12, COL_WHITE, 20);
+    for (int i = 1; i < 4; ++i) fill_rect(c, X + i * W / 4, Y + 6, 1, H - 12, COL_WHITE, 25);
     fill_rect(c, X + 8, Y + H / 2, W - 16, 1, COL_WHITE, 45);
-    if (!h || h->count < 2) return;
-    float low = h->trace[0], high = low;
-    for (unsigned i = 1; i < h->count; ++i) {
-        if (h->trace[i] < low) low = h->trace[i];
-        if (h->trace[i] > high) high = h->trace[i];
+    float wave[SAMPLES];
+    unsigned n = heart_wave(h, wave, SAMPLES);
+    if (n < 2) {
+        if (h->samples) {
+            const char *note = h->status == HR_WAIT ? "Waiting for usable light" :
+                               h->status == HR_COLLECT ? "Collecting samples" : "No usable trace";
+            ui_font_draw_centered(c, X + W / 2, Y + 28, note, 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, false);
+        }
+        return;
     }
-    float range = high - low;
-    float mid = (high + low) * 0.5f;
-    if (range < 0.0001f) range = 0.0001f;
+    float scale = trace_scale(wave, n, h->raw);
     float prev_x = 0, prev_y = 0;
-    for (unsigned i = 0; i < h->count; ++i) {
-        float x = X + 8 + (float)(i + HR_WINDOW - h->count) * (W - 16) / (HR_WINDOW - 1);
-        float y = Y + H / 2 - clampf((h->trace[i] - mid) / range, -0.5f, 0.5f) * (H - 24);
+    Rgb ink = h->status == HR_OK || h->status == HR_STEADY ? COL_TEAL : COL_SKY;
+    for (unsigned i = 0; i < n; ++i) {
+        float x = X + 8 + (float)(i + SAMPLES - n) * (W - 16) / (SAMPLES - 1);
+        float y = Y + H / 2 - clampf(wave[i] / scale, -1, 1) * (H / 2 - 10);
         if (i) {
             int steps = (int)(absf(y - prev_y) + x - prev_x) + 1;
             for (int j = 1; j <= steps; ++j) {
                 float t = (float)j / steps;
-                fill_circle_aa(c, prev_x + (x - prev_x) * t, prev_y + (y - prev_y) * t, 1.25f, COL_TEAL, 230);
+                fill_circle_aa(c, prev_x + (x - prev_x) * t, prev_y + (y - prev_y) * t, 1.35f, ink, 230);
             }
         }
         prev_x = x;
         prev_y = y;
     }
+}
+
+static void draw_light_map(Canvas *c, const IrCamera *cam) {
+    if (!cam || !cam->reading.samples) return;
+    char frames[32];
+    snprintf(frames, sizeof(frames), "%u", cam->reading.samples);
+    ui_font_draw_centered(c, 760, 158, frames, 26, UI_FONT_BOLD, COL_WHITE, 240, true);
+    ui_font_draw_centered(c, 760, 191, "FRAMES", 14, UI_FONT_BOLD, COL_MUTED, 255, false);
+    if (cam->mode != IR_IMAGE) return;
+    fill_round_rect(c, 1096, 141, 110, 60, 6, COL_BLACK, 220);
+    for (int i = 0; i < 50; ++i) {
+        uint8_t v = cam->grid[i];
+        Rgb color = v >= 250 ? COL_AMBER : (Rgb){v, v, v};
+        fill_rect(c, 1101 + (i % 10) * 10, 146 + (i / 10) * 10, 9, 9, color, 255);
+    }
+    ui_font_draw_centered(c, 1151, 207, "IR LIGHT", 14, UI_FONT_BOLD, COL_MUTED, 255, false);
+}
+
+static const char *pulse_status(const IrCamera *cam, const HeartReading *h) {
+    if (!cam || h->status == HR_OK || (!cam->running && h->status != HR_TIMEOUT))
+        return heart_message(h->status);
+    switch (cam->quality) {
+    case IR_CLIPPED: return "Too bright - shift your fingertip";
+    case IR_DARK: return "Too dark - check finger position";
+    case IR_SLOW: return "Too few frames for a pulse";
+    case IR_FLAT: return "No change in IR light";
+    case IR_MOTION: return "Cover the window and hold still";
+    default: return heart_message(h->status);
+    }
+}
+
+static uint64_t scan_window_ms(const IrCamera *cam) {
+    uint64_t setup = cam->started_ms - cam->session_ms;
+    if (setup >= IR_SESSION_LIMIT_MS) return 1;
+    uint64_t available = IR_SESSION_LIMIT_MS - setup;
+    return available < HR_TIMEOUT_MS ? available : HR_TIMEOUT_MS;
 }
 
 static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm) {
@@ -771,44 +831,47 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm) {
         char controller[24] = "Handheld";
         if (cam->id != HidNpadIdType_Handheld)
             snprintf(controller, sizeof(controller), "Player %u", (unsigned)cam->id + 1u);
-        const char *mode = cam->mode == IR_IMAGE ? "Image 20x15" :
+        const char *image = cam->exposure == IR_DIM ? "Image - dim" :
+                            cam->exposure == IR_NEAR ? "Image - close" : "Image - normal";
+        const char *mode = cam->mode == IR_IMAGE ? image :
                            cam->mode == IR_MOMENTS ? "Moments" : "Camera setup";
         snprintf(route, sizeof(route), "IR TEST  /  %s  /  %s", controller, mode);
     }
     ui_font_draw(c, 698, 102, route, 17, UI_FONT_BOLD, COL_SKY, 255, 515, false);
     char text[100] = "--";
+    draw_light_map(c, cam);
     if (h->status == HR_OK) snprintf(text, sizeof(text), "%u", h->bpm);
     ui_font_draw_centered(c, cx, 130, text, 82, UI_FONT_BOLD, COL_WHITE, 255, true);
     ui_font_draw_centered(c, cx, 218, "ESTIMATED BPM", 15, UI_FONT_BOLD, COL_MUTED, 255, false);
     Rgb tone = h->status == HR_OK ? COL_GREEN_LIGHT :
                h->status == HR_WEAK || h->status >= HR_UNAVAILABLE ? COL_AMBER : COL_SKY;
-    ui_font_draw_centered(c, cx, 252, heart_message(h->status), 19, UI_FONT_SEMIBOLD, tone, 255, false);
+    if (cam && cam->running && cam->quality >= IR_FLAT) tone = COL_AMBER;
+    ui_font_draw_centered(c, cx, 252, pulse_status(cam, h), 19, UI_FONT_SEMIBOLD, tone, 255, false);
     draw_ir_trace(c, h);
     if (h->error) snprintf(text, sizeof(text), "IR error 0x%08X  *  %u frames", (unsigned)h->error, h->samples);
-    else if (h->samples) {
-        float low = h->raw, high = h->raw;
-        unsigned first = h->count > HR_HZ ? h->count - HR_HZ : 0;
-        for (unsigned i = first; i < h->count; ++i) {
-            if (h->trace[i] < low) low = h->trace[i];
-            if (h->trace[i] > high) high = h->trace[i];
-        }
-        const char *quality = h->count < HR_HZ ? "Waiting" :
-            high - low < high * 0.0002f ? "Flat" : high - low > high * 0.15f ? "Unsteady" : "Varying";
-        snprintf(text, sizeof(text), "IR %.3f  *  %u frames  *  %s", (double)h->raw, h->samples, quality);
+    else if (h->samples && cam) {
+        char fps[20] = "-- fps";
+        if (cam->fps) snprintf(fps, sizeof(fps), "%u fps", cam->fps);
+        if (cam->mode == IR_IMAGE)
+            snprintf(text, sizeof(text), "IR %.3f  *  %s  *  %u%% near white", (double)h->raw, fps, cam->clipped_pct);
+        else snprintf(text, sizeof(text), "IR %.5f  *  %s  *  Filtered IR", (double)h->raw, fps);
     }
     else if (h->status == HR_IDLE) snprintf(text, sizeof(text), "Press A or tap Start test");
     else snprintf(text, sizeof(text), "0 frames  *  %s", cam && cam->running ? "Starting" : "Test stopped");
     ui_font_draw(c, 698, 438, text, 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, 398, false);
     if (cam && cam->running && h->samples) {
         uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
-        if (elapsed > HR_TIMEOUT_MS) elapsed = HR_TIMEOUT_MS;
-        snprintf(text, sizeof(text), "%us / 15s", (unsigned)(elapsed / 1000));
+        uint64_t window = scan_window_ms(cam);
+        if (elapsed > window) elapsed = window;
+        snprintf(text, sizeof(text), "%us / %us", (unsigned)(elapsed / 1000), (unsigned)((window + 999) / 1000));
         ui_font_draw(c, 1126, 438, text, 16, UI_FONT_BOLD, COL_SKY, 255, 95, true);
         fill_rect(c, 698, 467, 520, 4, COL_INSET, 255);
-        fill_rect(c, 698, 467, (int)(520 * elapsed / HR_TIMEOUT_MS), 4, COL_TEAL, 255);
+        fill_rect(c, 698, 467, (int)(520 * elapsed / window), 4, COL_TEAL, 255);
     }
-    const char *help = "Lightly cover the dark window on the bottom of the right Joy-Con with a fingertip. Keep still for up to 15 seconds.";
-    if (h->status == HR_FIRMWARE)
+    const char *help = "Rest your thumb lightly over the dark window at the bottom of the right Joy-Con. If the line stays flat, try Close-up (X).";
+    if (h->status == HR_OK)
+        help = "The graph shows the last four seconds of filtered IR light. Press A or X to take another reading.";
+    else if (h->status == HR_FIRMWARE)
         help = "Update the Joy-Con in System Settings, then retry the test.";
     else if (h->status == HR_NO_FRAMES || h->status == HR_STALLED || h->status == HR_ERROR)
         help = "Retry with A. If it fails again, note the controller and mode above, the frame count and any IR error code.";
@@ -816,6 +879,15 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm) {
         help = "Check Change Grip/Order or attach the right Joy-Con, then press A to retry.";
     else if (h->status == HR_UNSUPPORTED)
         help = "Try a right Joy-Con with an IR Motion Camera.";
+    else if (cam && cam->mode == IR_IMAGE && (cam->running || h->status == HR_TIMEOUT)) {
+        if (cam->quality == IR_CLIPPED || cam->quality == IR_FLAT)
+            help = "Ease off the window and shift your thumb slightly. Amber blocks indicate very bright areas. Hold still once the level varies.";
+        else if (cam->quality == IR_DARK)
+            help = "Center the pad of your thumb over the window. Check that the light map changes when you lift it, then hold still.";
+        else if (cam->quality == IR_SLOW)
+            help = "The camera is updating too slowly. Press A to try the standard test.";
+        else help = "Keep your thumb still with light contact. The graph shows four seconds of filtered IR changes. Only a steady pattern gives BPM.";
+    }
     ui_font_draw_wrapped(c, 698, 489, 515, 3, 23, help, 17, UI_FONT_REGULAR, COL_WHITE, 245, false);
     ui_font_draw(c, 698, 595, "Test readings are discarded.", 16, UI_FONT_REGULAR, COL_DIM, 255, 285, false);
     fill_round_rect(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, 12, COL_BTN, 255);
@@ -1059,13 +1131,14 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm) {
         snprintf(line, sizeof(line), "%s  *  Skip (ZL)", heart_message(cam->reading.status));
     } else if (reading) {
         uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
-        unsigned left = elapsed < HR_TIMEOUT_MS ? (unsigned)((HR_TIMEOUT_MS - elapsed + 999) / 1000) : 0;
-        snprintf(line, sizeof(line), "Cover right Joy-Con IR  *  %s  *  %us left  *  Skip (ZL)",
-                 cam->reading.status == HR_WAIT ? "Waiting for fingertip" : heart_message(cam->reading.status), left);
+        uint64_t window = scan_window_ms(cam);
+        unsigned left = elapsed < window ? (unsigned)((window - elapsed + 999) / 1000) : 0;
+        snprintf(line, sizeof(line), "Right Joy-Con IR  *  %s  *  %us left  *  Skip (ZL)",
+                 pulse_status(cam, &cam->reading), left);
     } else {
         unsigned next = p->next_ms > w->total_active_ms ? (unsigned)((p->next_ms - w->total_active_ms + 999) / 1000) : 0;
         snprintf(line, sizeof(line), "%s  *  Next check in %us  *  Check now (ZL)",
-                 heart_message(cam->reading.status), next);
+                 pulse_status(cam, &cam->reading), next);
     }
     fill_round_rect(c, 60, HEART_BAR_Y, 1160, HEART_BAR_H, 14, reading ? COL_HEADER : COL_BLACK, reading ? 230 : 85);
     ui_font_draw_centered(c, 640, HEART_BAR_Y + 17, line, 19, UI_FONT_SEMIBOLD, reading ? COL_SKY : COL_WHITE, 255, false);
@@ -1355,6 +1428,7 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
     }
     if (w->screen == SCREEN_HEARTBEAT) {
         if (in_rect(x, y, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H)) return UI_HIT_TEST_PULSE;
+        if (in_rect(x, y, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H)) return UI_HIT_CLOSEUP;
         if (in_rect(x, y, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H)) return UI_HIT_SUBVIEW_BACK;
         for (unsigned row = 0; row < PROFILE_ROWS; ++row) {
             int ry = HEART_ROW_Y + (int)row * HEART_ROW_DY;

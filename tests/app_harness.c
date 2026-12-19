@@ -57,7 +57,7 @@ bool appletMainLoop(void) {
         now_ns += 100000000ULL;
         return step < 124;
     }
-    if (is("pulse-test")) {
+    if (is("pulse-test") || is("pulse-closeup")) {
         now_ns += 40000000ULL;
         return step < 15;
     }
@@ -125,8 +125,9 @@ u64 padGetButtonsDown(const PadState *pad) {
         if (step == 11) return HidNpadButton_ZR;
         if (step == 120 || step == 122) return HidNpadButton_B;
     }
-    if (is("pulse-test")) {
+    if (is("pulse-test") || is("pulse-closeup")) {
         if (step >= 2 && step <= 7) return HidNpadButton_Down;
+        if (step == 9 && is("pulse-closeup")) return HidNpadButton_X;
         if (step == 8 || step == 9) return HidNpadButton_A;
         if (step == 11) return HidNpadButton_B;
         if (step == 13) return HidNpadButton_ZR;
@@ -196,6 +197,7 @@ static size_t emit_touch(HidTouchScreenState *states, size_t count, u32 x, u32 y
 
 size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     assert(touch_init);
+    if (is("pulse-closeup") && step == 10) return emit_touch(states, count, 460, 600);
     if ((is("pulse-success") || is("pulse-isolation")) && step == 1) return emit_touch(states, count, 880, 452);
     if (is("pulse-ride")) {
         if (step == 1) return emit_touch(states, count, 880, 452);
@@ -322,6 +324,10 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
     } else if (vm && vm->workout) {
         const WorkoutState *w = vm->workout;
         const WorkoutPhase *p = workout_current_phase(w);
+        if (is("pulse-closeup") && (step == 9 || step == 10)) {
+            assert(vm->camera->direct && vm->camera->mode == IR_IMAGE);
+            assert(vm->camera->exposure == IR_NEAR);
+        }
         if (is("pulse-isolation")) {
             if (step == 109) assert(vm->camera->reading.status == HR_OK && vm->camera->reading.bpm);
             if (step >= 110) assert(!vm->camera->reading.samples && !vm->camera->reading.bpm);

@@ -4,6 +4,7 @@
 unsigned fake_ir_mode, fake_ir_starts;
 bool fake_ir_open, fake_ir_running;
 static bool image_mode;
+static unsigned image_gain;
 
 static u64 clock_ms(void) {
     return armTicksToNs(armGetSystemTick()) / 1000000;
@@ -75,6 +76,13 @@ static float light(void) {
     return 100.0f + (float)(t > 250 ? 500 - t : t) / 125;
 }
 
+static float room_light(void) {
+    // Repeatable unsteady light, independent of the fixture's pulse.
+    u32 t = (u32)clock_ms();
+    u32 word = (t ^ (t << 13)) * 2654435761u;
+    return 25.0f + (word >> 25);
+}
+
 Result irsGetMomentProcessorStates(IrsIrCameraHandle handle, IrsMomentProcessorState *state,
                                   s32 count, s32 *out) {
     assert(fake_ir_running && !image_mode && count == 1);
@@ -83,19 +91,29 @@ Result irsGetMomentProcessorStates(IrsIrCameraHandle handle, IrsMomentProcessorS
     *out = (fake_ir_mode == FAKE_NO_MOMENTS || fake_ir_mode == FAKE_NO_FRAMES) ? 0 : 1;
     state->sampling_number = fake_ir_mode == FAKE_FROZEN ? 7 : (s64)(clock_ms() / 20);
     float intensity = fake_ir_mode == FAKE_NO_SIGNAL ? 100.0f : light();
-    if (fake_ir_mode == FAKE_ZERO_MOMENTS) intensity = 0;
+    if (fake_ir_mode == FAKE_ZERO_MOMENTS || fake_ir_mode == FAKE_BLACK) intensity = 0;
+    if (fake_ir_mode == FAKE_CONSTANT) intensity = 92.5f;
+    if (fake_ir_mode == FAKE_WHITE) intensity = 255;
+    if (fake_ir_mode == FAKE_COVER) intensity = clock_ms() < 800 ? room_light() : 255;
+    if (fake_ir_mode == FAKE_NOISY_ROOM) intensity = room_light();
+    if (fake_ir_mode == FAKE_SLOW_FRAMES) state->sampling_number = (s64)(clock_ms() / 160);
     for (int i = 0; i < 48; i++) state->statistic[i].average_intensity = intensity;
     return 0;
 }
 
 void irsGetDefaultImageTransferProcessorConfig(IrsImageTransferProcessorConfig *out) {
-    *out = (IrsImageTransferProcessorConfig){0};
+    *out = (IrsImageTransferProcessorConfig){.gain = 8, .exposure_time = 300000};
 }
 
 Result irsRunImageTransferProcessor(IrsIrCameraHandle handle, const IrsImageTransferProcessorConfig *config,
                                     size_t size) {
     assert(fake_ir_open && !fake_ir_running && hidGetNpadStyleSet(handle.id));
     assert(config && config->format == IrsImageTransferProcessorFormat_20x15 && !(size % 4096));
+    assert((config->gain == 8 && config->exposure_time == 300000) ||
+           (config->gain == 2 && config->exposure_time == 150000 && config->light_target == 0) ||
+           (config->gain == 1 && config->exposure_time == 50000 && config->light_target == 2));
+    if (fake_ir_mode == FAKE_REJECT_GAIN && config->gain != 8) return 0x204;
+    image_gain = config->gain;
     if (fake_ir_mode == FAKE_WAKING && clock_ms() < 750) return 0x203;
     if (fake_ir_mode == FAKE_RUN_FAIL || fake_ir_mode == FAKE_UNSUPPORTED) return 0x202;
     ++fake_ir_starts;
@@ -110,7 +128,18 @@ Result irsGetImageTransferProcessorState(IrsIrCameraHandle handle, void *buffer,
     if (!hidGetNpadStyleSet(handle.id) || fake_ir_mode == FAKE_DISCONNECT || fake_ir_mode == FAKE_NO_FRAMES)
         return 0x303;
     out->sampling_number = fake_ir_mode == FAKE_FROZEN ? 3 : clock_ms() / 20;
-    unsigned total = (unsigned)(light() * size);
+    float level = light();
+    if (fake_ir_mode == FAKE_WHITE) level = 255;
+    if (fake_ir_mode == FAKE_BLACK || (fake_ir_mode == FAKE_DIM && image_gain != 8)) level = 0;
+    if (fake_ir_mode == FAKE_NO_SIGNAL) level = 100;
+    if (fake_ir_mode == FAKE_NOISY_ROOM) level = room_light();
+    if (fake_ir_mode == FAKE_SLOW_FRAMES) out->sampling_number = clock_ms() / 160;
+    if (fake_ir_mode == FAKE_COVER) {
+        if (clock_ms() < 800) level = room_light();
+        else if (image_gain > 1) level = 255;
+        else level = 100 + (light() - 100) * 0.1f;
+    }
+    unsigned total = (unsigned)(level * size);
     for (unsigned i = 0; i < size; ++i) ((u8 *)buffer)[i] = (u8)(total / size + (i < total % size));
     return 0;
 }

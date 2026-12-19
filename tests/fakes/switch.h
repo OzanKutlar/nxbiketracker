@@ -130,7 +130,7 @@ Result irsGetIrCameraHandle(IrsIrCameraHandle *out, HidNpadIdType id);
 Result irsGetIrCameraStatus(IrsIrCameraHandle handle, IrsIrCameraStatus *out);
 Result irsCheckFirmwareUpdateNecessity(IrsIrCameraHandle handle, bool *out);
 enum { IrsImageTransferProcessorFormat_20x15 = 4 };
-typedef struct { u32 format, light_target; } IrsImageTransferProcessorConfig;
+typedef struct { u64 exposure_time; u32 format, light_target, gain; } IrsImageTransferProcessorConfig;
 typedef struct { u64 sampling_number; } IrsImageTransferProcessorState;
 void irsGetDefaultImageTransferProcessorConfig(IrsImageTransferProcessorConfig *out);
 Result irsRunImageTransferProcessor(IrsIrCameraHandle handle, const IrsImageTransferProcessorConfig *config, size_t size);
@@ -142,6 +142,7 @@ Result irsStopImageProcessor(IrsIrCameraHandle handle);
 
 enum { FAKE_OK, FAKE_MISSING, FAKE_FROZEN, FAKE_NO_SIGNAL, FAKE_DISCONNECT, FAKE_INIT_FAIL, FAKE_RUN_FAIL,
        FAKE_PAIRED, FAKE_PLAYER_TWO, FAKE_SLOW, FAKE_NO_MOMENTS, FAKE_IMAGES_ONLY, FAKE_NO_FRAMES,
-       FAKE_FW, FAKE_UNSUPPORTED, FAKE_DELAYED_PAD, FAKE_LOST, FAKE_ZERO_MOMENTS, FAKE_WAKING };
+       FAKE_FW, FAKE_UNSUPPORTED, FAKE_DELAYED_PAD, FAKE_LOST, FAKE_ZERO_MOMENTS, FAKE_WAKING, FAKE_COVER, FAKE_WHITE,
+       FAKE_BLACK, FAKE_CONSTANT, FAKE_DIM, FAKE_SLOW_FRAMES, FAKE_REJECT_GAIN, FAKE_NOISY_ROOM };
 extern unsigned fake_ir_mode, fake_ir_starts;
 extern bool fake_ir_open, fake_ir_running;
