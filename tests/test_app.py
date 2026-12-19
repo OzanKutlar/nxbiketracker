@@ -1,0 +1,123 @@
+"""End-to-end host tests exercising main.c, ui.c, workout.c, storage.c, and sound.c."""
+
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class AppIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build = tempfile.TemporaryDirectory(prefix="nxbiketracker-app-tests-")
+        cls.addClassCleanup(cls.build.cleanup)
+        directory = Path(cls.build.name)
+        cls.executable = directory / "app"
+        flags = [
+            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "-DWORKOUT_UI_TEST_HOOK",
+            '-DNXBIKETRACKER_DATA_DIR="test_data"',
+            "-I" + str(ROOT / "tests/fakes"),
+            "-I" + str(ROOT / "include"),
+        ]
+        sources = [
+            ("source/main.c", "main.o", ["-Dmain=nxbiketracker_main"]),
+            ("source/ui.c", "ui.o", []),
+            ("source/workout.c", "workout.o", []),
+            ("source/storage.c", "storage.o", []),
+            ("source/sound.c", "sound.o", []),
+            ("source/sound_synth.c", "sound_synth.o", []),
+        ]
+        objs = []
+        for rel, obj_name, extra in sources:
+            out_obj = str(directory / obj_name)
+            subprocess.run(flags + extra + ["-c", str(ROOT / rel), "-o", out_obj], check=True)
+            objs.append(out_obj)
+        subprocess.run(flags + objs + [str(ROOT / "tests/app_harness.c"), "-o", str(cls.executable)],
+                       check=True)
+
+    def run_scenario(self, scenario):
+        with tempfile.TemporaryDirectory(prefix=f"run-{scenario}-") as run_dir:
+            res = subprocess.run([str(self.executable), scenario], capture_output=True, text=True,
+                                 cwd=run_dir, timeout=10)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            frames = [f.strip() for f in res.stdout.split("\x1e") if f.strip()]
+            self.assertTrue(frames)
+            return frames
+
+    def cues(self, frames):
+        lines = [f for f in frames if f.startswith("CUES ")]
+        self.assertEqual(len(lines), 1, frames)
+        return lines[0]
+
+    def test_setup_start_dings_phase_transitions_and_summary(self):
+        frames = self.run_scenario("setup-start-complete")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertIn("scr=0", ui[0])
+        self.assertTrue(any("scr=3" in f and "ph=0/3" in f for f in ui), ui)
+        self.assertTrue(any("scr=3" in f and "ph=1/3" in f for f in ui), ui)
+        self.assertTrue(any("scr=3" in f and "ph=2/3" in f for f in ui), ui)
+        self.assertIn("scr=4", ui[-1])
+        self.assertIn("nat=1", ui[-1])
+        self.assertIn("hist=1", ui[-1])
+        # Countdown dings (D), phase transitions (P), and ride-complete chime (C).
+        c = self.cues(frames)
+        self.assertIn("DDP", c)
+        self.assertTrue(c.endswith("C"), c)
+
+    def test_pause_freezes_timer_and_end_confirm_times_out_before_confirming(self):
+        frames = self.run_scenario("pause-and-end-confirm")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertTrue(any("pause=1" in f for f in ui), ui)
+        self.assertTrue(any("endc=1" in f for f in ui), ui)
+        # After 4s timeout, endc resets back to 0 before the quick double-press.
+        first_endc = next(i for i, f in enumerate(ui) if "endc=1" in f)
+        self.assertTrue(any("endc=0" in f and "scr=3" in f for f in ui[first_endc + 1:]), ui)
+        self.assertIn("scr=4", ui[-1])
+        self.assertIn("nat=0", ui[-1])
+        self.assertIn("hist=1", ui[-1])
+
+    def test_side_quest_reroll_minitimer_done_and_summary_count(self):
+        frames = self.run_scenario("side-quest-flow")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertTrue(any("evt=1" in f for f in ui), ui)
+        self.assertIn("scr=4", ui[-1])
+        self.assertIn("qdone=1", ui[-1])
+        # Phase skip (P), event open (E), reroll soft tick (T), skip (P), complete (C).
+        c = self.cues(frames)
+        self.assertIn("ET", c)
+        self.assertTrue(c.endswith("C"), c)
+
+    def test_touch_navigates_setup_presets_tracker_and_summary(self):
+        frames = self.run_scenario("touch-setup-and-tracker")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertTrue(any("mode=1" in f for f in ui), ui)
+        self.assertTrue(any("main=30" in f for f in ui), ui)
+        self.assertTrue(any("scr=3" in f and "pause=1" in f for f in ui), ui)
+        self.assertTrue(any("snd=0" in f for f in ui), ui)
+        self.assertTrue(any("scr=4" in f for f in ui), ui)
+        self.assertIn("scr=0", ui[-1])
+        hashes = [re.search(r"hash=([0-9a-f]+)", f).group(1) for f in ui]
+        self.assertGreaterEqual(len(set(hashes)), 5)
+
+    def test_events_and_history_subviews_open_and_render(self):
+        frames = self.run_scenario("events-and-history-views")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertTrue(any("scr=1" in f for f in ui), ui)
+        self.assertTrue(any("scr=2" in f for f in ui), ui)
+
+    def test_screen_off_draws_black_and_wakes_safely_without_ending_ride(self):
+        frames = self.run_scenario("screen-off-wake")
+        self.assertTrue(any(f.startswith("BLACK black=1") for f in frames), frames)
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertIn("scr=3", ui[-1])
+        self.assertIn("endc=0", ui[-1])
+
+    def test_audio_failure_keeps_app_working_silently(self):
+        frames = self.run_scenario("audio-error-silent")
+        self.assertEqual(self.cues(frames), "CUES n=0 seq=")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertTrue(any("scr=3" in f and "ph=1/3" in f for f in ui), ui)

@@ -1,0 +1,335 @@
+"""Unit tests for workout engine, SD storage, audio synth, build.py, and package.py."""
+
+import ftplib
+import io
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+import zipfile
+
+import build as build_runner
+from tools import package as pkg_tool
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class FakeFTP:
+    def __init__(self, fail_connect=False, files=None):
+        self.fail_connect = fail_connect
+        self.files = dict(files or {})
+        self.dirs = set()
+        self.cwd_path = "/"
+        self.closed = False
+
+    def connect(self, ip, port, timeout=10):
+        if self.fail_connect:
+            raise OSError("connection refused")
+        self.ip, self.port, self.timeout = ip, port, timeout
+
+    def login(self):
+        return "230 OK"
+
+    def set_pasv(self, val):
+        self.pasv = val
+
+    def mkd(self, path):
+        self.dirs.add(path)
+
+    def cwd(self, path):
+        self.cwd_path = path
+
+    def voidcmd(self, cmd):
+        return "200 OK"
+
+    def size(self, name):
+        key = f"{self.cwd_path}/{name}"
+        if key not in self.files:
+            raise ftplib.error_perm("550 not found")
+        return len(self.files[key])
+
+    def retrbinary(self, cmd, cb):
+        name = cmd.split(" ", 1)[1]
+        cb(self.files[f"{self.cwd_path}/{name}"])
+
+    def storbinary(self, cmd, fp):
+        name = cmd.split(" ", 1)[1]
+        self.files[f"{self.cwd_path}/{name}"] = fp.read()
+
+    def delete(self, name):
+        key = f"{self.cwd_path}/{name}"
+        if key not in self.files:
+            raise ftplib.error_perm("550 not found")
+        del self.files[key]
+
+    def rename(self, src, dst):
+        self.files[f"{self.cwd_path}/{dst}"] = self.files.pop(f"{self.cwd_path}/{src}")
+
+    def quit(self):
+        self.closed = True
+
+    def close(self):
+        self.closed = True
+
+
+class BuildAndPackageTests(unittest.TestCase):
+    def test_msys_path_conversion_and_validation(self):
+        paths = build_runner.msys_to_windows_path("/c/devkitPro")
+        self.assertTrue(any(p.as_posix().lower().startswith("c:/devkitpro") for p in paths))
+        self.assertEqual(build_runner.validate_ip(" 192.168.1.42 "), "192.168.1.42")
+        with self.assertRaises(ValueError):
+            build_runner.validate_ip("999.1.1.1")
+        self.assertEqual(build_runner.validate_port(5000), 5000)
+        with self.assertRaises(ValueError):
+            build_runner.validate_port(0)
+
+    def test_ftp_deploy_uploads_then_skips_when_identical(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            nro = tmp_path / "nxbiketracker.nro"
+            nro.write_bytes(b"NRO0payload")
+            cfg = tmp_path / ".nxbiketracker_switch.json"
+            shared_files = {}
+
+            def factory():
+                return FakeFTP(files=shared_files)
+
+            # First deploy uploads new
+            status1 = build_runner.run_deploy("192.168.1.25", 5000, local=nro, config_path=cfg,
+                                              factory=factory, interactive=False)
+            self.assertEqual(status1, "Uploaded (new)")
+            self.assertEqual(build_runner.load_switch_config(cfg), {"ip": "192.168.1.25", "port": 5000})
+
+            # Capture uploaded bytes so second factory sees them
+            server = FakeFTP(files={"/switch/nxbiketracker/nxbiketracker.nro": b"NRO0payload"})
+            status2 = build_runner.run_deploy(None, None, local=nro, config_path=cfg,
+                                              factory=lambda: server, interactive=False)
+            self.assertEqual(status2, "Already up to date")
+
+            # Blank IP skips deploy cleanly
+            status3 = build_runner.run_deploy("", 5000, local=nro, config_path=cfg,
+                                              factory=factory, interactive=False)
+            self.assertIsNone(status3)
+
+    def test_package_creates_release_zip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "nxbiketracker.nro").write_bytes(b"FAKE-NRO")
+            (root / "README.md").write_text("# Readme\n", encoding="utf-8")
+            archive = pkg_tool.create_release_zip("1.0.0", root=root)
+            self.assertTrue(archive.is_file())
+            with zipfile.ZipFile(archive) as zf:
+                names = set(zf.namelist())
+                self.assertIn("switch/nxbiketracker/nxbiketracker.nro", names)
+                self.assertIn("README.md", names)
+
+
+@unittest.skipUnless(shutil.which("cc"), "requires host C compiler ('cc')")
+class WorkoutCTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build = tempfile.TemporaryDirectory(prefix="nxbiketracker-c-tests-")
+        cls.addClassCleanup(cls.build.cleanup)
+
+    def compile_and_run(self, name, code, extra_sources):
+        directory = Path(self.build.name)
+        src = directory / f"{name}.c"
+        exe = directory / name
+        src.write_text(code, encoding="utf-8")
+        cmd = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I" + str(ROOT / "include"), str(src)]
+        cmd.extend(str(ROOT / s) for s in extra_sources)
+        cmd.extend(["-o", str(exe)])
+        subprocess.run(cmd, check=True)
+        res = subprocess.run([str(exe)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_workout_engine_schedule_timer_quests_and_history(self):
+        self.compile_and_run(
+            "test_workout_core",
+            r"""
+#include "workout.h"
+#include <assert.h>
+#include <string.h>
+
+int main(void) {
+    WorkoutState w;
+    workout_init(&w, 12345u);
+    assert(w.settings.mode == WORKOUT_MODE_ZONE2);
+    assert(w.settings.main_min == 45);
+    assert(w.event_pool.count == 8);
+
+    // Preview formatting
+    char prev[192];
+    workout_format_preview(&w.settings, prev, sizeof(prev));
+    assert(strstr(prev, "Total Ride: 55m") != NULL);
+    assert(strstr(prev, "45m Zone 2") != NULL);
+
+    // Intervals schedule rounding & 100-set cap
+    w.settings.mode = WORKOUT_MODE_INTERVALS;
+    w.settings.main_min = 12;
+    w.settings.slow_half_min = 4; // 2m
+    w.settings.fast_half_min = 6; // 3m -> 5m per set -> 3 sets (15m)
+    workout_format_preview(&w.settings, prev, sizeof(prev));
+    assert(strstr(prev, "3 sets") != NULL);
+    assert(strstr(prev, "rounded to full sets") != NULL);
+
+    WorkoutPhase phases[WORKOUT_MAX_PHASES];
+    uint16_t pcount = 0, sets = 0;
+    uint64_t total_ms = 0;
+    assert(workout_build_schedule(&w.settings, phases, WORKOUT_MAX_PHASES, &pcount, &sets, &total_ms));
+    assert(sets == 3 && pcount == 8); // warmup + 3*(slow+fast) + cooldown
+    assert(total_ms == 25ULL * 60000ULL);
+
+    // Duration parser for side-quests
+    uint32_t secs = 0;
+    bool detected = false;
+    workout_parse_quest_duration("Forearm Plank - 30-45 sec", &secs, &detected);
+    assert(detected && secs == 30);
+    workout_parse_quest_duration("Chest Stretch - 45 sec", &secs, &detected);
+    assert(detected && secs == 45);
+    workout_parse_quest_duration("Hold squat - 2 min", &secs, &detected);
+    assert(detected && secs == 120);
+    workout_parse_quest_duration("Pushups - 2 sets of 10 reps", &secs, &detected);
+    assert(!detected && secs == 30);
+
+    // Duration string formatting
+    char dstr[24];
+    workout_format_duration(95, false, dstr, sizeof(dstr));
+    assert(strcmp(dstr, "01:35") == 0);
+    workout_format_duration(3661, false, dstr, sizeof(dstr));
+    assert(strcmp(dstr, "01:01:01") == 0);
+    workout_format_duration(95, true, dstr, sizeof(dstr));
+    assert(strcmp(dstr, "00:01:35") == 0);
+
+    // Auto-trigger side-quest during Zone 2 & no back-to-back repeat
+    workout_settings_defaults(&w.settings);
+    w.settings.warmup_half_min = 0;
+    w.settings.cooldown_half_min = 0;
+    w.settings.main_min = 30;
+    w.settings.event_freq = EVENT_FREQ_FREQUENT; // 7-10m
+    assert(workout_start(&w, 0));
+    workout_tick(&w, 11ULL * 60000ULL, 1000000ULL);
+    assert(w.is_event_active);
+    assert(workout_take_cue(&w) == WORKOUT_CUE_EVENT_CHIME);
+    char first_evt[WORKOUT_EVENT_TEXT_MAX];
+    strcpy(first_evt, w.current_event_text);
+    workout_reroll_event(&w, 11ULL * 60000ULL + 100ULL);
+    assert(strcmp(first_evt, w.current_event_text) != 0);
+    assert(workout_take_cue(&w) == WORKOUT_CUE_SOFT_TICK);
+    workout_close_event(&w, true, 11ULL * 60000ULL + 500ULL);
+    assert(!w.is_event_active && w.completed_event_count == 1);
+
+    // Weekly stats filter out > 7 days
+    w.history.count = 2;
+    w.history.items[0] = (RideHistoryItem){.timestamp_sec = 2000000ULL, .active_sec = 1800, .completed_naturally = true};
+    w.history.items[1] = (RideHistoryItem){.timestamp_sec = 100000ULL, .active_sec = 3600, .completed_naturally = true};
+    uint32_t rides = 0, mins = 0;
+    workout_weekly_stats(&w.history, 2000010ULL, &rides, &mins);
+    assert(rides == 1 && mins == 30);
+    return 0;
+}
+""",
+            ["source/workout.c"],
+        )
+
+    def test_storage_roundtrip_and_utf8_normalization(self):
+        self.compile_and_run(
+            "test_storage",
+            r"""
+#include "storage.h"
+#include <assert.h>
+#include <string.h>
+
+int main(void) {
+    WorkoutSettings s, out_s;
+    workout_settings_defaults(&s);
+    s.mode = WORKOUT_MODE_INTERVALS;
+    s.main_min = 60;
+    s.slow_half_min = 5;
+    s.fast_half_min = 7;
+    s.warmup_half_min = 6;
+    s.cooldown_half_min = 8;
+    s.events_enabled = false;
+    s.event_freq = EVENT_FREQ_FREQUENT;
+    s.sound_enabled = false;
+
+    uint8_t sbuf[STORAGE_SETTINGS_BUF_SIZE];
+    size_t ssz = 0;
+    assert(storage_settings_serialize(&s, sbuf, sizeof(sbuf), &ssz));
+    assert(storage_settings_deserialize(&out_s, sbuf, ssz));
+    assert(out_s.mode == s.mode && out_s.main_min == 60 && out_s.slow_half_min == 5);
+    assert(out_s.fast_half_min == 7 && out_s.warmup_half_min == 6 && out_s.cooldown_half_min == 8);
+    assert(!out_s.events_enabled && out_s.event_freq == EVENT_FREQ_FREQUENT && !out_s.sound_enabled);
+
+    const char *bad_s = "version=1\nmain_min=999\n";
+    assert(!storage_settings_deserialize(&out_s, (const uint8_t *)bad_s, strlen(bad_s)));
+
+    // UTF-8 em-dash and en-dash normalization in events.txt
+    const char *utf8_ev = "Plank \xE2\x80\x94 30\xE2\x80\x9345 sec\n\n  Pushups  \n";
+    EventList ev;
+    assert(storage_events_deserialize(&ev, (const uint8_t *)utf8_ev, strlen(utf8_ev)));
+    assert(ev.count == 2);
+    assert(strcmp(ev.items[0], "Plank - 30-45 sec") == 0);
+    assert(strcmp(ev.items[1], "Pushups") == 0);
+
+    // History roundtrip
+    RideHistory h = {.count = 2};
+    h.items[0] = (RideHistoryItem){1700000100ULL, WORKOUT_MODE_ZONE2, 2700, true, 3};
+    h.items[1] = (RideHistoryItem){1700000000ULL, WORKOUT_MODE_INTERVALS, 915, false, 1};
+    uint8_t hbuf[STORAGE_HISTORY_BUF_SIZE];
+    size_t hsz = 0;
+    assert(storage_history_serialize(&h, hbuf, sizeof(hbuf), &hsz));
+    RideHistory out_h;
+    assert(storage_history_deserialize(&out_h, hbuf, hsz));
+    assert(out_h.count == 2);
+    assert(out_h.items[0].active_sec == 2700 && out_h.items[0].quests_completed == 3 && out_h.items[0].completed_naturally);
+    assert(out_h.items[1].mode == WORKOUT_MODE_INTERVALS && !out_h.items[1].completed_naturally);
+    return 0;
+}
+""",
+            ["source/workout.c", "source/storage.c"],
+        )
+
+    def test_sound_synth_renders_all_cues_cleanly(self):
+        self.compile_and_run(
+            "test_sound_synth",
+            r"""
+#include "sound_synth.h"
+#include <assert.h>
+#include <string.h>
+
+static int16_t a[SOUND_SYNTH_MAX_FRAMES], b[SOUND_SYNTH_MAX_FRAMES];
+
+static int peak_of(const int16_t *s, size_t n) {
+    int best = 0;
+    for (size_t i = 0; i < n; i++) {
+        int v = s[i] < 0 ? -(int)s[i] : (int)s[i];
+        if (v > best) best = v;
+    }
+    return best;
+}
+
+int main(void) {
+    assert(sound_synth_frames(WORKOUT_CUE_NONE) == 0);
+    assert(sound_synth_frames(WORKOUT_CUE_COUNT) == 0);
+    assert(sound_synth_render(WORKOUT_CUE_NONE, a, SOUND_SYNTH_MAX_FRAMES) == 0);
+    assert(sound_synth_render(WORKOUT_CUE_DING, NULL, SOUND_SYNTH_MAX_FRAMES) == 0);
+    assert(sound_synth_render(WORKOUT_CUE_DING, a, 0) == 0);
+
+    for (int cue = WORKOUT_CUE_NONE + 1; cue < WORKOUT_CUE_COUNT; cue++) {
+        size_t expected = sound_synth_frames((WorkoutCue)cue);
+        assert(expected > 0 && expected <= SOUND_SYNTH_MAX_FRAMES);
+        size_t n1 = sound_synth_render((WorkoutCue)cue, a, SOUND_SYNTH_MAX_FRAMES);
+        size_t n2 = sound_synth_render((WorkoutCue)cue, b, SOUND_SYNTH_MAX_FRAMES);
+        assert(n1 == expected && n2 == expected);
+        assert(memcmp(a, b, n1 * sizeof(a[0])) == 0);
+        assert(a[0] == 0 && a[n1 - 1] == 0);
+        int p = peak_of(a, n1);
+        assert(p >= 10800 && p <= 11200);
+    }
+    return 0;
+}
+""",
+            ["source/sound_synth.c"],
+        )

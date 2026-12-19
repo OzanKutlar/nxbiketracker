@@ -1,0 +1,311 @@
+#include <switch.h>
+#include "ui.h"
+#include "workout.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int nxbiketracker_main(void);
+
+static const char *scenario;
+static unsigned step, frames;
+static u64 now_ns;
+static bool lbl_active, psm_active, fb_active, fb_linear, touch_init;
+static bool backlight_on = true;
+static unsigned backlight_off_calls, backlight_on_calls;
+static bool auto_sleep_disabled;
+static unsigned auto_sleep_disable_calls, auto_sleep_enable_calls;
+static u32 *fb_pixels;
+static bool last_frame_all_black;
+static u32 last_frame_hash;
+
+static bool audio_active, audio_started;
+static unsigned audio_starts, audio_stops;
+enum { MAX_AUDIO_QUEUE = 8, MAX_CUE_LOG = 32 };
+static AudioOutBuffer *audio_queue[MAX_AUDIO_QUEUE];
+static unsigned audio_queued, cue_count;
+static char cue_log[MAX_CUE_LOG + 1];
+
+static bool is(const char *name) { return strcmp(scenario, name) == 0; }
+
+void randomGet(void *buffer, size_t size) {
+    uint8_t *b = (uint8_t *)buffer;
+    for (size_t i = 0; i < size; i++) b[i] = (uint8_t)(0x42u + i);
+}
+
+u64 armGetSystemTick(void) { return now_ns; }
+u64 armTicksToNs(u64 ticks) { return ticks; }
+void armDCacheFlush(void *buffer, size_t size) { assert(buffer && size > 0); }
+Result svcSleepThread(s64 nanoseconds) { assert(nanoseconds > 0); return 0; }
+
+int appletGetFocusState(void) { return AppletFocusState_InFocus; }
+Result appletSetAutoSleepDisabled(bool disabled) {
+    auto_sleep_disabled = disabled;
+    if (disabled) auto_sleep_disable_calls++;
+    else auto_sleep_enable_calls++;
+    return 0;
+}
+
+bool appletMainLoop(void) {
+    step++;
+    if (is("setup-start-complete")) {
+        if (step <= 4) now_ns += 100000000ULL;
+        else if (step == 5) now_ns += 296000000000ULL; // 4m56s into 5m warm-up -> 4s left (ding!)
+        else if (step == 6) now_ns += 1000000000ULL;   // 3s left (ding!)
+        else if (step == 7) now_ns += 5000000000ULL;   // enters Zone 2 (phase change!)
+        else now_ns += 100000000ULL;
+        return step < 14;
+    }
+    if (is("pause-and-end-confirm")) {
+        if (step == 6) now_ns += 6000000000ULL;        // 6s active while running
+        else if (step == 8) now_ns += 5000000000ULL;   // 5s while paused (should not accrue)
+        else if (step == 11) now_ns += 4500000000ULL;  // >4s timeout expires End confirm
+        else now_ns += 500000000ULL;
+        return step < 16;
+    }
+    if (is("side-quest-flow")) {
+        if (step == 7) now_ns += 10000000000ULL;       // 10s into quest mini-timer
+        else now_ns += 500000000ULL;
+        return step < 14;
+    }
+    if (is("touch-setup-and-tracker")) {
+        now_ns += 500000000ULL;
+        return step < 18;
+    }
+    if (is("events-and-history-views")) {
+        now_ns += 200000000ULL;
+        return step < 12;
+    }
+    if (is("screen-off-wake")) {
+        now_ns += 500000000ULL;
+        return step < 10;
+    }
+    if (is("audio-error-silent")) {
+        now_ns += 500000000ULL;
+        return step < 8;
+    }
+    now_ns += 250000000ULL;
+    return step < 8;
+}
+
+void padConfigureInput(unsigned players, unsigned styles) {
+    assert(players == 1 && styles == HidNpadStyleSet_NpadStandard);
+}
+void padInitializeDefault(PadState *pad) { (void)pad; }
+void padUpdate(PadState *pad) { (void)pad; }
+
+u64 padGetButtonsDown(const PadState *pad) {
+    (void)pad;
+    if (is("setup-start-complete")) {
+        if (step == 2) return HidNpadButton_A; // Start Ride (default focus is START)
+        if (step == 9) return HidNpadButton_R; // Skip Zone 2 -> Cooldown
+        if (step == 11) return HidNpadButton_R; // Finish Cooldown -> Summary
+    }
+    if (is("pause-and-end-confirm")) {
+        if (step == 2) return HidNpadButton_A; // Start Ride
+        if (step == 7) return HidNpadButton_A; // Pause
+        if (step == 9) return HidNpadButton_A; // Resume
+        if (step == 10) return HidNpadButton_B; // End confirm #1 (will expire at step 11)
+        if (step == 12) return HidNpadButton_B; // End confirm #1 again
+        if (step == 13) return HidNpadButton_B; // End confirm #2 -> Summary
+    }
+    if (is("side-quest-flow")) {
+        if (step == 2) return HidNpadButton_A; // Start Ride
+        if (step == 3) return HidNpadButton_R; // Skip Warm-up -> Zone 2
+        if (step == 4) return HidNpadButton_Y; // Side-Quest Now
+        if (step == 5) return HidNpadButton_R; // Reroll
+        if (step == 6) return HidNpadButton_Y; // Start Mini-Timer
+        if (step == 8) return HidNpadButton_X; // Reset Mini-Timer
+        if (step == 9) return HidNpadButton_A; // Done - Resume
+        if (step == 10) return HidNpadButton_R; // Skip Zone 2 -> Cooldown
+        if (step == 11) return HidNpadButton_R; // Finish -> Summary
+    }
+    if (is("events-and-history-views")) {
+        // Default focus is START (7). Down -> 8 (Events toggle), 9 (Freq), 10 (Customize Events).
+        if (step == 2 || step == 3 || step == 4) return HidNpadButton_Down;
+        if (step == 5) return HidNpadButton_A; // Open Events view
+        if (step == 6) return HidNpadButton_X; // Reset defaults
+        if (step == 7) return HidNpadButton_B; // Back to Setup
+        if (step == 8 || step == 9) return HidNpadButton_Down; // -> 11 (Sound), 12 (History)
+        if (step == 10) return HidNpadButton_A; // Open History view
+    }
+    if (is("screen-off-wake")) {
+        if (step == 2) return HidNpadButton_A; // Start Ride
+        if (step == 4) return HidNpadButton_X; // Screen Off
+        if (step == 6) return HidNpadButton_B; // Any button wakes screen without triggering End
+    }
+    if (is("audio-error-silent")) {
+        if (step == 2) return HidNpadButton_A; // Start Ride
+        if (step == 4) return HidNpadButton_R; // Skip phase
+    }
+    return 0;
+}
+
+u64 padGetButtons(const PadState *pad) { (void)pad; return 0; }
+
+void hidInitializeTouchScreen(void) { assert(!touch_init); touch_init = true; }
+
+static size_t emit_touch(HidTouchScreenState *states, size_t count, u32 x, u32 y) {
+    if (!states || count == 0) return 0;
+    memset(states, 0, sizeof(*states));
+    states[0].count = 1;
+    states[0].touches[0].x = x;
+    states[0].touches[0].y = y;
+    return 1;
+}
+
+size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
+    assert(touch_init);
+    if (is("touch-setup-and-tracker")) {
+        if (step == 2) return emit_touch(states, count, 420, 110);  // Tap Intervals tab
+        if (step == 4) return emit_touch(states, count, 100, 165);  // Tap 30m preset
+        if (step == 6) return emit_touch(states, count, 300, 595);  // Tap START RIDE
+        if (step == 8) return emit_touch(states, count, 160, 540);  // Tap PAUSE
+        if (step == 10) return emit_touch(states, count, 860, 540); // Tap SOUND mute
+        if (step == 12) return emit_touch(states, count, 1100, 540);// Tap END RIDE #1
+        if (step == 14) return emit_touch(states, count, 1100, 540);// Tap END RIDE #2
+        if (step == 16) return emit_touch(states, count, 640, 585); // Tap NEW RIDE
+    }
+    return 0;
+}
+
+NWindow *nwindowGetDefault(void) { return (NWindow *)0x1; }
+Result framebufferCreate(Framebuffer *fb, NWindow *win, u32 width, u32 height, u32 format, u32 num_fbs) {
+    assert(fb && win && width == UI_WIDTH && height == UI_HEIGHT && format == PIXEL_FORMAT_RGBA_8888 && num_fbs >= 2);
+    fb_pixels = calloc((size_t)width * height, sizeof(u32));
+    assert(fb_pixels != NULL);
+    fb->width = width;
+    fb->height = height;
+    fb->stride = width * 4;
+    fb->buf = fb_pixels;
+    fb_active = true;
+    fb_linear = false;
+    return 0;
+}
+Result framebufferMakeLinear(Framebuffer *fb) {
+    assert(fb_active && fb && fb->buf == fb_pixels);
+    fb_linear = true;
+    return 0;
+}
+void framebufferClose(Framebuffer *fb) {
+    assert(fb_active && fb && fb->buf == fb_pixels);
+    free(fb_pixels);
+    fb_pixels = NULL;
+    fb->buf = NULL;
+    fb_active = false;
+    fb_linear = false;
+}
+void *framebufferBegin(Framebuffer *fb, u32 *out_stride) {
+    assert(fb_active && fb_linear && fb && fb->buf && out_stride);
+    *out_stride = fb->stride;
+    return fb->buf;
+}
+void framebufferEnd(Framebuffer *fb) {
+    assert(fb_active && fb && fb->buf);
+    bool all_black = true;
+    u32 hash = 2166136261u;
+    size_t count = (size_t)fb->width * fb->height;
+    for (size_t i = 0; i < count; i++) {
+        u32 px = fb->buf[i];
+        if (px & 0x00FFFFFFu) all_black = false;
+        if ((i & 31u) == 0) hash = (hash ^ px) * 16777619u;
+    }
+    last_frame_all_black = all_black;
+    last_frame_hash = hash;
+    frames++;
+}
+
+Result lblInitialize(void) { assert(!lbl_active); lbl_active = true; backlight_on = true; return 0; }
+void lblExit(void) { assert(lbl_active); lbl_active = false; }
+Result lblSwitchBacklightOff(u64 fade_time) {
+    (void)fade_time; assert(lbl_active); backlight_on = false; backlight_off_calls++; return 0;
+}
+Result lblSwitchBacklightOn(u64 fade_time) {
+    (void)fade_time; assert(lbl_active); backlight_on = true; backlight_on_calls++; return 0;
+}
+
+Result psmInitialize(void) { assert(!psm_active); psm_active = true; return 0; }
+void psmExit(void) { assert(psm_active); psm_active = false; }
+Result psmGetBatteryChargePercentage(u32 *out) { assert(psm_active && out); *out = 84; return 0; }
+Result psmGetChargerType(PsmChargerType *out) { assert(psm_active && out); *out = PsmChargerType_Unconnected; return 0; }
+
+Result audoutInitialize(void) {
+    assert(!audio_active);
+    if (is("audio-error-silent")) return 0x1234;
+    audio_active = true;
+    return 0;
+}
+void audoutExit(void) { assert(audio_active && !audio_started); audio_active = false; audio_queued = 0; }
+Result audoutStartAudioOut(void) { assert(audio_active && !audio_started); audio_started = true; audio_starts++; return 0; }
+Result audoutStopAudioOut(void) { assert(audio_started); audio_started = false; audio_stops++; return 0; }
+u32 audoutGetSampleRate(void) { assert(audio_active); return 48000; }
+u32 audoutGetChannelCount(void) { assert(audio_active); return 2; }
+PcmFormat audoutGetPcmFormat(void) { assert(audio_active); return PcmFormat_Int16; }
+
+Result audoutAppendAudioOutBuffer(AudioOutBuffer *buffer) {
+    assert(audio_started && buffer && buffer->buffer);
+    assert((uintptr_t)buffer->buffer % 0x1000 == 0 && buffer->buffer_size % 0x1000 == 0);
+    assert(audio_queued < MAX_AUDIO_QUEUE);
+    unsigned frames_n = (unsigned)(buffer->data_size / (2 * sizeof(int16_t)));
+    char tag = '?';
+    if (frames_n == 48000u * 350u / 1000u) tag = 'D';      // Ding
+    else if (frames_n == 48000u * 160u / 1000u) tag = 'T'; // Soft tick
+    else if (frames_n == 48000u * 740u / 1000u) tag = 'P'; // Phase change
+    else if (frames_n == 48000u * 880u / 1000u) tag = 'E'; // Event chime
+    else if (frames_n == 48000u * 920u / 1000u) tag = 'C'; // Complete
+    if (cue_count < MAX_CUE_LOG) cue_log[cue_count] = tag;
+    cue_count++;
+    audio_queue[audio_queued++] = buffer;
+    return 0;
+}
+
+Result audoutGetReleasedAudioOutBuffer(AudioOutBuffer **buffer, u32 *num_buffers) {
+    assert(audio_active && buffer && num_buffers);
+    if (audio_queued == 0) { *buffer = NULL; *num_buffers = 0; return 0; }
+    *buffer = audio_queue[0];
+    memmove(audio_queue, audio_queue + 1, (audio_queued - 1) * sizeof(audio_queue[0]));
+    audio_queued--;
+    *num_buffers = 1;
+    return 0;
+}
+
+void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
+    if (is_black) {
+        printf("BLACK black=%d bl=%d hash=%08x\n", last_frame_all_black ? 1 : 0,
+               backlight_on ? 1 : 0, (unsigned)last_frame_hash);
+    } else if (vm && vm->workout) {
+        const WorkoutState *w = vm->workout;
+        const WorkoutPhase *p = workout_current_phase(w);
+        printf("UI scr=%d mode=%d main=%u run=%d pause=%d evt=%d endc=%d snd=%d ph=%u/%u ptype=%d act=%llu prem=%llu qdone=%u qtmr=%u hist=%u nat=%d hash=%08x\n",
+               (int)w->screen, (int)w->settings.mode, (unsigned)w->settings.main_min,
+               w->is_running ? 1 : 0, w->is_paused ? 1 : 0, w->is_event_active ? 1 : 0,
+               w->end_confirm_pending ? 1 : 0, w->settings.sound_enabled ? 1 : 0,
+               (unsigned)w->phase_index, (unsigned)w->phase_count,
+               p ? (int)p->type : -1,
+               (unsigned long long)(w->total_active_ms / 1000ULL),
+               (unsigned long long)((w->phase_remaining_ms + 999ULL) / 1000ULL),
+               (unsigned)w->completed_event_count,
+               (unsigned)((w->quest_timer.remaining_ms + 999u) / 1000u),
+               (unsigned)w->history.count,
+               w->completed_naturally ? 1 : 0,
+               (unsigned)last_frame_hash);
+    }
+    putchar('\x1e');
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    scenario = argv[1];
+    int rc = nxbiketracker_main();
+    assert(!lbl_active && !psm_active && !fb_active);
+    assert(!audio_active && !audio_started);
+    assert(backlight_on);
+    assert(!auto_sleep_disabled);
+    assert(frames > 0);
+    if (is("screen-off-wake")) assert(backlight_off_calls == 1 && backlight_on_calls == 1);
+    if (is("setup-start-complete")) assert(auto_sleep_disable_calls == 1 && auto_sleep_enable_calls == 1);
+    printf("CUES n=%u seq=%s\n", cue_count, cue_log);
+    putchar('\x1e');
+    return rc;
+}

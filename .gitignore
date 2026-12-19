@@ -1,0 +1,11 @@
+build/
+dist/
+*.nro
+*.elf
+*.nacp
+*.map
+*.o
+*.d
+.nxbiketracker_switch.json
+__pycache__/
+*.pyc

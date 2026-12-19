@@ -1,0 +1,96 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include <switch.h>
+#include "workout.h"
+
+#define UI_WIDTH 1280
+#define UI_HEIGHT 720
+
+typedef enum {
+    SETUP_FOCUS_MODE = 0,
+    SETUP_FOCUS_PRESETS = 1,
+    SETUP_FOCUS_MAIN_MIN = 2,
+    SETUP_FOCUS_EASY_MIN = 3,
+    SETUP_FOCUS_BRISK_MIN = 4,
+    SETUP_FOCUS_WARMUP = 5,
+    SETUP_FOCUS_COOLDOWN = 6,
+    SETUP_FOCUS_START = 7,
+    SETUP_FOCUS_EVENTS_TOGGLE = 8,
+    SETUP_FOCUS_EVENT_FREQ = 9,
+    SETUP_FOCUS_EVENTS_VIEW = 10,
+    SETUP_FOCUS_SOUND = 11,
+    SETUP_FOCUS_HISTORY_VIEW = 12,
+    SETUP_FOCUS_COUNT = 13,
+} SetupFocusItem;
+
+typedef enum {
+    UI_HIT_NONE = 0,
+    UI_HIT_MODE_ZONE2,
+    UI_HIT_MODE_INTERVALS,
+    UI_HIT_PRESET_30,
+    UI_HIT_PRESET_45,
+    UI_HIT_PRESET_60,
+    UI_HIT_PRESET_90,
+    UI_HIT_STEP_MINUS,
+    UI_HIT_STEP_PLUS,
+    UI_HIT_START_RIDE,
+    UI_HIT_TOGGLE_EVENTS,
+    UI_HIT_CYCLE_FREQ,
+    UI_HIT_OPEN_EVENTS,
+    UI_HIT_TOGGLE_SOUND,
+    UI_HIT_OPEN_HISTORY,
+    UI_HIT_EVENTS_RELOAD,
+    UI_HIT_EVENTS_RESET,
+    UI_HIT_SUBVIEW_BACK,
+    UI_HIT_HISTORY_CLEAR,
+    UI_HIT_TRACKER_PAUSE,
+    UI_HIT_TRACKER_SKIP,
+    UI_HIT_TRACKER_EVENT,
+    UI_HIT_TRACKER_MUTE,
+    UI_HIT_TRACKER_END,
+    UI_HIT_QUEST_TIMER_TOGGLE,
+    UI_HIT_QUEST_TIMER_RESET,
+    UI_HIT_QUEST_PRESET_30,
+    UI_HIT_QUEST_PRESET_45,
+    UI_HIT_QUEST_PRESET_60,
+    UI_HIT_QUEST_DONE,
+    UI_HIT_QUEST_REROLL,
+    UI_HIT_QUEST_SKIP,
+    UI_HIT_SUMMARY_NEW_RIDE,
+} UiHit;
+
+typedef struct {
+    const WorkoutState *workout;
+    unsigned setup_focus;
+    unsigned events_scroll;
+    unsigned history_scroll;
+    unsigned summary_scroll;
+    uint64_t now_ms;
+    uint64_t now_epoch_sec;
+    bool has_battery;
+    uint8_t battery_pct;
+    bool charging;
+    char status_toast[96];
+    char version[24];
+} UiViewModel;
+
+typedef struct {
+    float bg_r, bg_g, bg_b;
+    bool bg_initialized;
+    uint64_t last_ms;
+} UiAnimator;
+
+typedef struct {
+    Framebuffer fb;
+    bool initialized;
+    UiAnimator anim;
+} UiContext;
+
+Result ui_init(UiContext *ui);
+void ui_exit(UiContext *ui);
+void ui_draw(UiContext *ui, const UiViewModel *vm);
+void ui_draw_black(UiContext *ui);
+void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t stride_px,
+                         const UiViewModel *vm, UiAnimator *anim);
+UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out);
