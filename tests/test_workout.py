@@ -230,7 +230,7 @@ int main(void) {
     return 0;
 }
 """,
-            ["source/workout.c"],
+            ["source/workout.c", "source/calories.c"],
         )
 
     def test_storage_roundtrip_and_utf8_normalization(self):
@@ -266,7 +266,7 @@ int main(void) {
     assert(!storage_settings_deserialize(&out_s, (const uint8_t *)bad_s, strlen(bad_s)));
 
     // UTF-8 em-dash and en-dash normalization in events.txt
-    const char *utf8_ev = "Plank \xE2\x80\x94 30\xE2\x80\x9345 sec\n\n  Pushups  \n";
+    const char *utf8_ev = "Plank \xE2\x80\x94 30\xE2\x80\x93" "45 sec\n\n  Pushups  \n";
     EventList ev;
     assert(storage_events_deserialize(&ev, (const uint8_t *)utf8_ev, strlen(utf8_ev)));
     assert(ev.count == 2);
@@ -275,8 +275,8 @@ int main(void) {
 
     // History roundtrip
     RideHistory h = {.count = 2};
-    h.items[0] = (RideHistoryItem){1700000100ULL, WORKOUT_MODE_ZONE2, 2700, true, 3};
-    h.items[1] = (RideHistoryItem){1700000000ULL, WORKOUT_MODE_INTERVALS, 915, false, 1};
+    h.items[0] = (RideHistoryItem){1700000100ULL, WORKOUT_MODE_ZONE2, 2700, true, 3, {0}};
+    h.items[1] = (RideHistoryItem){1700000000ULL, WORKOUT_MODE_INTERVALS, 915, false, 1, {0}};
     uint8_t hbuf[STORAGE_HISTORY_BUF_SIZE];
     size_t hsz = 0;
     assert(storage_history_serialize(&h, hbuf, sizeof(hbuf), &hsz));
@@ -288,7 +288,7 @@ int main(void) {
     return 0;
 }
 """,
-            ["source/workout.c", "source/storage.c"],
+            ["source/workout.c", "source/storage.c", "source/calories.c"],
         )
 
     def test_sound_synth_renders_all_cues_cleanly(self):

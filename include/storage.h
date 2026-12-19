@@ -6,7 +6,7 @@
 
 #define STORAGE_SETTINGS_BUF_SIZE 512
 #define STORAGE_EVENTS_BUF_SIZE 4608
-#define STORAGE_HISTORY_BUF_SIZE 4096
+#define STORAGE_HISTORY_BUF_SIZE 6144
 
 typedef bool (*StorageReadFn)(void *ctx, uint8_t *buf, size_t cap, size_t *out_size);
 typedef bool (*StorageWriteFn)(void *ctx, const uint8_t *buf, size_t size);

@@ -26,9 +26,10 @@ enum {
     START_X = 52, START_Y = 566, START_W = 576, START_H = 64,
 
     RROW_X = 688, RROW_W = 540, RROW_Y0 = 124, RROW_H = 54, RROW_DY = 62,
-    TIP_X = 688, TIP_Y = 444, TIP_W = 540, TIP_H = 186,
+    TIP_X = 688, TIP_Y = 504, TIP_W = 540, TIP_H = 126,
+    HEART_ROW_Y = 166, HEART_ROW_DY = 58, HEART_BAR_Y = 590, HEART_BAR_H = 54,
 
-    // Sub-views (Events & History)
+    // Sub-views
     SUB_X = 36, SUB_Y = 76, SUB_W = 1208, SUB_H = 572,
     SUB_LIST_Y0 = 142, SUB_ROW_H = 60, SUB_ROW_DY = 68, SUB_VISIBLE = 6,
     SUB_BTN_Y = 576, SUB_BTN_H = 52,
@@ -463,6 +464,11 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
         if (hw > 480) hw = 480;
         ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 480, false);
+    } else if (w->screen == SCREEN_HEARTBEAT) {
+        bx = draw_button_hint(c, bx, y + 15, "A", "Test / Retry", COL_GREEN_HI);
+        (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_SKY);
+        const char *hint = vm->status_toast[0] ? vm->status_toast : "Up/Down to select  *  Left/Right to change";
+        ui_font_draw(c, 704, y + 21, hint, 17, UI_FONT_REGULAR, COL_MUTED, 255, 530, false);
     } else if (w->screen == SCREEN_EVENTS) {
         bx = draw_button_hint(c, bx, y + 15, "Y", "Reload File", COL_SKY);
         bx = draw_button_hint(c, bx, y + 15, "X", "Reset Defaults", COL_AMBER);
@@ -500,7 +506,7 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
     } else {
         bx = draw_button_hint(c, bx, y + 15, "A", "New Ride", COL_GREEN_HI);
         (void)draw_button_hint(c, bx, y + 15, "+", "Exit", COL_MUTED);
-        const char *hint = "Up/Down: Scroll completed side-quests";
+        const char *hint = vm->status_toast[0] ? vm->status_toast : "Up/Down: Scroll completed side-quests";
         int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
         ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
     }
@@ -656,7 +662,7 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm) {
 
     // Right glass card: Side-Quests, Audio, History & Knee Safety
     draw_glass_card(c, RIGHT_X, RIGHT_Y, RIGHT_W, RIGHT_H, 18.0f);
-    ui_font_draw(c, RROW_X, 94, "SIDE-QUESTS, AUDIO & HISTORY", 16, UI_FONT_BOLD, COL_MUTED, 220, 0, false);
+    ui_font_draw(c, RROW_X, 94, "RIDE OPTIONS", 16, UI_FONT_BOLD, COL_MUTED, 220, 0, false);
 
     draw_right_row(c, RROW_Y0 + 0 * RROW_DY, "Random Side-Quests", "Strength & stretch prompts",
                    "", true, s->events_enabled, vm->setup_focus == SETUP_FOCUS_EVENTS_TOGGLE, false);
@@ -682,14 +688,121 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm) {
     draw_right_row(c, RROW_Y0 + 4 * RROW_DY, "Recent Rides", hist_sub,
                    "Open >", false, wk_rides > 0, vm->setup_focus == SETUP_FOCUS_HISTORY_VIEW, false);
 
+    draw_right_row(c, RROW_Y0 + 5 * RROW_DY, "Heartbeat", "Test Joy-Con IR and set your profile",
+                   s->profile.enabled ? "On >" : "Open >", false, false,
+                   vm->setup_focus == SETUP_FOCUS_HEARTBEAT, false);
+
     // Knee-Safe Check tip card
     fill_round_rect(c, TIP_X, TIP_Y, TIP_W, TIP_H, 12.0f, COL_BLUE, 34);
     stroke_round_rect(c, TIP_X, TIP_Y, TIP_W, TIP_H, 12.0f, 1.0f, COL_BLUE, 95);
     fill_round_rect(c, TIP_X + 2, TIP_Y + 6, 5, TIP_H - 12, 2.5f, COL_BLUE, 255);
     ui_font_draw(c, TIP_X + 22, TIP_Y + 16, "Knee-Safe Check", 19, UI_FONT_BOLD, COL_WHITE, 255, 0, false);
-    ui_font_draw_wrapped(c, TIP_X + 22, TIP_Y + 46, TIP_W - 38, 5, 25,
-                         "Set seat height for a slight (~25 deg) bend at the bottom of your pedal stroke. Spin smoothly at 80-90 RPM with light-to-moderate resistance - avoid heavy grinding.",
+    ui_font_draw_wrapped(c, TIP_X + 22, TIP_Y + 46, TIP_W - 38, 3, 22,
+                         "Keep a slight knee bend at the bottom of each stroke. Spin smoothly at 80-90 RPM with light to moderate resistance.",
                          17, UI_FONT_REGULAR, (Rgb){220, 233, 245}, 240, false);
+}
+
+static void draw_profile(Canvas *c, const UiViewModel *vm) {
+    const PulseProfile *p = &vm->workout->settings.profile;
+    draw_glass_card(c, LEFT_X, LEFT_Y, LEFT_W, LEFT_H, 18.0f);
+    ui_font_draw(c, 54, 96, "Heartbeat", 32, UI_FONT_BOLD, COL_WHITE, 255, 0, false);
+    ui_font_draw(c, 54, 136, "RIDE SETTINGS", 15, UI_FONT_BOLD, COL_MUTED, 255, 0, false);
+    char age[16] = "--", kg[16] = "--";
+    if (p->age) snprintf(age, sizeof(age), "%u", (unsigned)p->age);
+    if (p->kg) snprintf(kg, sizeof(kg), "%u kg", (unsigned)p->kg);
+    const char *labels[] = {"Check every minute", "Gender for calorie formula", "Age in years", "Weight"};
+    const char *values[] = {p->enabled ? "On" : "Off",
+        p->formula == FORMULA_MALE ? "Male" : p->formula == FORMULA_FEMALE ? "Female" : "--", age, kg};
+    for (unsigned i = 0; i < PROFILE_ROWS; ++i)
+        draw_stepper_row(c, HEART_ROW_Y + (int)i * HEART_ROW_DY, labels[i], values[i], vm->profile_focus == i, false);
+
+    bool ready = calories_ready(p);
+    const char *note = !ready ? "Select a formula and enter age and weight for calorie estimates. You can test the camera without a profile."
+        : !p->enabled ? "Turn on minute checks to estimate calories during a ride. You can test the camera at any time."
+        : "Ride checks start with the timer. Each valid reading is used for up to two active minutes.";
+    ui_font_draw_wrapped(c, 56, 413, 560, 3, 24, note, 18, UI_FONT_REGULAR, COL_MUTED, 255, false);
+    ui_font_draw(c, 56, 505, "Estimates only. Not for medical use.", 17, UI_FONT_SEMIBOLD, COL_AMBER, 255, 560, false);
+    ui_font_draw(c, 56, 532, "Profile saves to the SD card when you leave.", 16, UI_FONT_REGULAR, COL_DIM, 255, 560, false);
+    fill_round_rect(c, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H, 12, COL_GREEN, 255);
+    ui_font_draw_centered(c, SUB_RELOAD_X + SUB_RELOAD_W / 2, SUB_BTN_Y + 16,
+                          vm->camera && vm->camera->reading.status != HR_IDLE ? "Retry test (A)" : "Start test (A)",
+                          19, UI_FONT_BOLD, COL_WHITE, 255, false);
+}
+
+static void draw_ir_trace(Canvas *c, const HeartReading *h) {
+    enum { X = 698, Y = 296, W = 520, H = 128 };
+    fill_round_rect(c, X, Y, W, H, 12, COL_BLACK, 112);
+    for (int i = 1; i < 8; ++i) fill_rect(c, X + i * W / 8, Y + 6, 1, H - 12, COL_WHITE, 20);
+    fill_rect(c, X + 8, Y + H / 2, W - 16, 1, COL_WHITE, 45);
+    if (!h || h->count < 2) return;
+    float low = h->trace[0], high = low;
+    for (unsigned i = 1; i < h->count; ++i) {
+        if (h->trace[i] < low) low = h->trace[i];
+        if (h->trace[i] > high) high = h->trace[i];
+    }
+    float range = high - low;
+    float mid = (high + low) * 0.5f;
+    if (range < 0.0001f) range = 0.0001f;
+    float prev_x = 0, prev_y = 0;
+    for (unsigned i = 0; i < h->count; ++i) {
+        float x = X + 8 + (float)(i + HR_WINDOW - h->count) * (W - 16) / (HR_WINDOW - 1);
+        float y = Y + H / 2 - clampf((h->trace[i] - mid) / range, -0.5f, 0.5f) * (H - 24);
+        if (i) {
+            int steps = (int)(absf(y - prev_y) + x - prev_x) + 1;
+            for (int j = 1; j <= steps; ++j) {
+                float t = (float)j / steps;
+                fill_circle_aa(c, prev_x + (x - prev_x) * t, prev_y + (y - prev_y) * t, 1.25f, COL_TEAL, 230);
+            }
+        }
+        prev_x = x;
+        prev_y = y;
+    }
+}
+
+static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm) {
+    draw_profile(c, vm);
+    draw_glass_card(c, RIGHT_X, RIGHT_Y, RIGHT_W, RIGHT_H, 18.0f);
+    const IrCamera *cam = vm->camera;
+    const HeartReading empty = {0};
+    const HeartReading *h = cam ? &cam->reading : &empty;
+    int cx = RIGHT_X + RIGHT_W / 2;
+    ui_font_draw(c, 698, 102, "RIGHT JOY-CON  /  IR TEST", 17, UI_FONT_BOLD, COL_SKY, 255, 0, false);
+    char text[100] = "--";
+    if (h->status == HR_OK) snprintf(text, sizeof(text), "%u", h->bpm);
+    ui_font_draw_centered(c, cx, 130, text, 82, UI_FONT_BOLD, COL_WHITE, 255, true);
+    ui_font_draw_centered(c, cx, 218, "ESTIMATED BPM", 15, UI_FONT_BOLD, COL_MUTED, 255, false);
+    Rgb tone = h->status == HR_OK ? COL_GREEN_LIGHT :
+               h->status == HR_WEAK || h->status >= HR_UNAVAILABLE ? COL_AMBER : COL_SKY;
+    ui_font_draw_centered(c, cx, 252, heart_message(h->status), 19, UI_FONT_SEMIBOLD, tone, 255, false);
+    draw_ir_trace(c, h);
+    if (h->error) snprintf(text, sizeof(text), "IR error 0x%08X", (unsigned)h->error);
+    else if (h->samples) {
+        float low = h->raw, high = h->raw;
+        unsigned first = h->count > HR_HZ ? h->count - HR_HZ : 0;
+        for (unsigned i = first; i < h->count; ++i) {
+            if (h->trace[i] < low) low = h->trace[i];
+            if (h->trace[i] > high) high = h->trace[i];
+        }
+        const char *quality = h->count < HR_HZ ? "Waiting" :
+            high - low < high * 0.0002f ? "Flat" : high - low > high * 0.15f ? "Unsteady" : "Varying";
+        snprintf(text, sizeof(text), "IR %.3f  *  %u frames  *  %s", (double)h->raw, h->samples, quality);
+    }
+    else snprintf(text, sizeof(text), "Waiting for IR samples");
+    ui_font_draw(c, 698, 438, text, 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, 398, false);
+    if (cam && cam->running) {
+        uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
+        if (elapsed > HR_TIMEOUT_MS) elapsed = HR_TIMEOUT_MS;
+        snprintf(text, sizeof(text), "%us / 15s", (unsigned)(elapsed / 1000));
+        ui_font_draw(c, 1126, 438, text, 16, UI_FONT_BOLD, COL_SKY, 255, 95, true);
+        fill_rect(c, 698, 467, 520, 4, COL_INSET, 255);
+        fill_rect(c, 698, 467, (int)(520 * elapsed / HR_TIMEOUT_MS), 4, COL_TEAL, 255);
+    }
+    ui_font_draw_wrapped(c, 698, 489, 515, 3, 23,
+        "Lightly cover the dark window on the bottom of the right Joy-Con with a fingertip. Keep still for up to 15 seconds.",
+        17, UI_FONT_REGULAR, COL_WHITE, 245, false);
+    ui_font_draw(c, 698, 595, "Test readings are discarded.", 16, UI_FONT_REGULAR, COL_DIM, 255, 285, false);
+    fill_round_rect(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, 12, COL_BTN, 255);
+    ui_font_draw_centered(c, SUB_BACK_X + SUB_BACK_W / 2, SUB_BTN_Y + 16, "Back (B)", 19, UI_FONT_BOLD, COL_WHITE, 255, false);
 }
 
 static void format_epoch_short(uint64_t epoch_sec, char *out, size_t cap) {
@@ -756,6 +869,23 @@ static void draw_events_screen(Canvas *c, const UiViewModel *vm) {
                           19, UI_FONT_BOLD, COL_WHITE, 255, false);
 }
 
+static void format_pulse_summary(const PulseSummary *s, char *out, size_t size) {
+    if (!s->readings) {
+        snprintf(out, size, "No valid pulse checks");
+        return;
+    }
+    char energy[64] = "Calories unavailable";
+    if (s->covered_sec || s->kcal_tenths) {
+        char covered[24];
+        workout_format_duration(s->covered_sec, false, covered, sizeof(covered));
+        snprintf(energy, sizeof(energy), "Est. %u.%u kcal over %s",
+                 (unsigned)(s->kcal_tenths / 10), (unsigned)(s->kcal_tenths % 10), covered);
+    }
+    snprintf(out, size, "%s  *  %u avg / %u peak BPM  *  %u %s", energy,
+             (unsigned)s->mean_bpm, (unsigned)s->peak_bpm, (unsigned)s->readings,
+             s->readings == 1 ? "check" : "checks");
+}
+
 static void draw_history_screen(Canvas *c, const UiViewModel *vm) {
     const WorkoutState *w = vm->workout;
     draw_glass_card(c, SUB_X, SUB_Y, SUB_W, SUB_H, 18.0f);
@@ -806,6 +936,11 @@ static void draw_history_screen(Canvas *c, const UiViewModel *vm) {
             }
             ui_font_draw(c, SUB_X + 44, ry + 34, sub, 16, UI_FONT_REGULAR, COL_MUTED, 220, 0, false);
 
+            if (it->pulse.readings) {
+                char summary[140];
+                format_pulse_summary(&it->pulse, summary, sizeof(summary));
+                ui_font_draw(c, 426, ry + 21, summary, 16, UI_FONT_SEMIBOLD, COL_SKY, 255, 625, false);
+            }
             char dur[24];
             workout_format_duration(it->active_sec, it->active_sec >= 3600u, dur, sizeof(dur));
             int dw = ui_font_measure(dur, 24, UI_FONT_BOLD, true);
@@ -878,6 +1013,45 @@ static void draw_tracker_button(Canvas *c, int x, int w, const char *label,
                           enabled ? COL_WHITE : COL_DIM, enabled ? 255 : 140, false);
 }
 
+static void draw_ride_pulse(Canvas *c, const UiViewModel *vm) {
+    const WorkoutState *w = vm->workout;
+    const RidePulse *p = &w->pulse;
+    const IrCamera *cam = vm->camera;
+    bool fresh = pulse_current(p, w->total_active_ms);
+    char bpm[40] = "-- BPM", kcal[48] = "-- kcal", detail[72] = "Waiting for a reading";
+    if (fresh) snprintf(bpm, sizeof(bpm), "%u BPM", (unsigned)p->bpm);
+    else if (p->readings) snprintf(bpm, sizeof(bpm), "Stale reading");
+    if (p->readings)
+        snprintf(detail, sizeof(detail), "%u avg  *  %u peak BPM",
+                 (unsigned)((p->bpm_sum + p->readings / 2) / p->readings), (unsigned)p->peak_bpm);
+    ui_font_draw_centered(c, 220, 93, bpm, 32, UI_FONT_BOLD, COL_WHITE, 255, true);
+    ui_font_draw_centered(c, 220, 135, detail, 17, UI_FONT_SEMIBOLD, COL_WHITE, 210, false);
+    if (p->covered_ms) snprintf(kcal, sizeof(kcal), "%.1f kcal", p->kcal);
+    const char *rate = "Estimate paused";
+    if (!calories_ready(&w->settings.profile)) rate = "Complete profile for kcal";
+    else if (fresh && p->kcal_per_min > 0 && !w->is_paused) {
+        snprintf(detail, sizeof(detail), "Est. %.1f kcal/min", p->kcal_per_min);
+        rate = detail;
+    }
+    ui_font_draw_centered(c, 1060, 93, kcal, 32, UI_FONT_BOLD, COL_WHITE, 255, true);
+    ui_font_draw_centered(c, 1060, 135, rate, 17, UI_FONT_SEMIBOLD, COL_WHITE, 210, false);
+    if (w->is_paused || !cam) return;
+    bool reading = cam->running;
+    char line[164];
+    if (reading) {
+        uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
+        unsigned left = elapsed < HR_TIMEOUT_MS ? (unsigned)((HR_TIMEOUT_MS - elapsed + 999) / 1000) : 0;
+        snprintf(line, sizeof(line), "Cover right Joy-Con IR  *  %s  *  %us left  *  Skip (ZL)",
+                 cam->reading.status == HR_WAIT ? "Waiting for fingertip" : heart_message(cam->reading.status), left);
+    } else {
+        unsigned next = p->next_ms > w->total_active_ms ? (unsigned)((p->next_ms - w->total_active_ms + 999) / 1000) : 0;
+        snprintf(line, sizeof(line), "%s  *  Next check in %us  *  Check now (ZL)",
+                 heart_message(cam->reading.status), next);
+    }
+    fill_round_rect(c, 60, HEART_BAR_Y, 1160, HEART_BAR_H, 14, reading ? COL_HEADER : COL_BLACK, reading ? 230 : 85);
+    ui_font_draw_centered(c, 640, HEART_BAR_Y + 17, line, 19, UI_FONT_SEMIBOLD, reading ? COL_SKY : COL_WHITE, 255, false);
+}
+
 static void draw_tracker_screen(Canvas *c, const UiViewModel *vm) {
     const WorkoutState *w = vm->workout;
     const WorkoutPhase *phase = workout_current_phase(w);
@@ -906,6 +1080,8 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm) {
         ui_font_draw_centered(c, c->w / 2, 35, qbuf, 18, UI_FONT_SEMIBOLD, COL_WHITE, 245, false);
     }
     draw_battery(c, c->w - 32, 34, vm);
+
+    if (w->settings.profile.enabled) draw_ride_pulse(c, vm);
 
     // Total Active Time
     ui_font_draw_centered(c, c->w / 2, 76, "TOTAL ACTIVE TIME", 19, UI_FONT_SEMIBOLD, COL_WHITE, 195, false);
@@ -1070,6 +1246,10 @@ static void draw_summary_screen(Canvas *c, const UiViewModel *vm) {
              w->completed_naturally
                  ? "completed! Great work supporting your liver and knees."
                  : "ended early. Every minute of consistent movement counts!");
+    if (w->settings.profile.enabled) {
+        PulseSummary summary = pulse_summary(&w->pulse);
+        format_pulse_summary(&summary, meta, sizeof(meta));
+    }
     ui_font_draw_wrapped(c, SUM_X + 44, SUM_Y + 156, SUM_W - 88, 2, 24, meta,
                          18, UI_FONT_REGULAR, COL_WHITE, 240, true);
 
@@ -1151,6 +1331,20 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
         if (in_rect(x, y, RROW_X, RROW_Y0 + 2 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_OPEN_EVENTS;
         if (in_rect(x, y, RROW_X, RROW_Y0 + 3 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_TOGGLE_SOUND;
         if (in_rect(x, y, RROW_X, RROW_Y0 + 4 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_OPEN_HISTORY;
+        if (in_rect(x, y, RROW_X, RROW_Y0 + 5 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_HEARTBEAT;
+        return UI_HIT_NONE;
+    }
+    if (w->screen == SCREEN_HEARTBEAT) {
+        if (in_rect(x, y, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H)) return UI_HIT_TEST_PULSE;
+        if (in_rect(x, y, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H)) return UI_HIT_SUBVIEW_BACK;
+        for (unsigned row = 0; row < PROFILE_ROWS; ++row) {
+            int ry = HEART_ROW_Y + (int)row * HEART_ROW_DY;
+            if (in_rect(x, y, STEP_MINUS_X, ry, STEP_BTN_W, STEP_H) ||
+                in_rect(x, y, STEP_PLUS_X, ry, STEP_BTN_W, STEP_H)) {
+                if (arg_out) *arg_out = row;
+                return x >= STEP_PLUS_X ? UI_HIT_PROFILE_PLUS : UI_HIT_PROFILE_MINUS;
+            }
+        }
         return UI_HIT_NONE;
     }
     if (w->screen == SCREEN_EVENTS) {
@@ -1177,6 +1371,8 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
             if (in_rect(x, y, Q_SKIP_X, Q_ACT_Y, Q_SKIP_W, Q_ACT_H)) return UI_HIT_QUEST_SKIP;
             return UI_HIT_NONE;
         }
+        if (w->settings.profile.enabled && !w->is_paused && in_rect(x, y, 60, HEART_BAR_Y, 1160, HEART_BAR_H))
+            return UI_HIT_RIDE_PULSE;
         if (in_rect(x, y, TRK_PAUSE_X, TRK_BTN_Y, TRK_PAUSE_W, TRK_BTN_H)) return UI_HIT_TRACKER_PAUSE;
         if (in_rect(x, y, TRK_SKIP_X, TRK_BTN_Y, TRK_SKIP_W, TRK_BTN_H)) return UI_HIT_TRACKER_SKIP;
         if (workout_can_manual_trigger_event(w) && in_rect(x, y, TRK_EVT_X, TRK_BTN_Y, TRK_EVT_W, TRK_BTN_H))
@@ -1203,6 +1399,8 @@ void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t
 
     if (scr == SCREEN_SETUP) {
         draw_setup_screen(&c, vm);
+    } else if (scr == SCREEN_HEARTBEAT) {
+        draw_heartbeat_screen(&c, vm);
     } else if (scr == SCREEN_EVENTS) {
         draw_events_screen(&c, vm);
     } else if (scr == SCREEN_HISTORY) {

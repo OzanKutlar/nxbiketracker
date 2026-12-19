@@ -44,7 +44,8 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      "cooldown_half_min=%u\n"
                      "events_enabled=%u\n"
                      "event_freq=%u\n"
-                     "sound_enabled=%u\n",
+                     "sound_enabled=%u\n"
+                     "heartbeat=%u\nformula=%u\nage=%u\nweight_kg=%u\n",
                      (unsigned)cfg.mode,
                      (unsigned)cfg.main_min,
                      (unsigned)cfg.slow_half_min,
@@ -53,7 +54,9 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      (unsigned)cfg.cooldown_half_min,
                      cfg.events_enabled ? 1u : 0u,
                      (unsigned)cfg.event_freq,
-                     cfg.sound_enabled ? 1u : 0u);
+                     cfg.sound_enabled ? 1u : 0u,
+                     cfg.profile.enabled ? 1u : 0u, (unsigned)cfg.profile.formula,
+                     (unsigned)cfg.profile.age, (unsigned)cfg.profile.kg);
     if (n <= 0 || (size_t)n >= cap) return false;
     *out_size = (size_t)n;
     return true;
@@ -111,6 +114,18 @@ static bool parse_settings_line(const char *line, size_t len, WorkoutSettings *p
         return true;
     }
     if (key_equals(line, klen, "sound_enabled")) return parse_bool(val, vlen, &parsed->sound_enabled);
+    PulseProfile *p = &parsed->profile;
+    if (key_equals(line, klen, "heartbeat")) return parse_bool(val, vlen, &p->enabled);
+    if (key_equals(line, klen, "formula")) {
+        if (!parse_u64(val, vlen, 1, &num) || num > FORMULA_MALE) return false;
+        p->formula = (CalorieFormula)num;
+    } else if (key_equals(line, klen, "age")) {
+        if (!parse_u64(val, vlen, 3, &num) || (num && (num < PROFILE_MIN_AGE || num > PROFILE_MAX_AGE))) return false;
+        p->age = (uint16_t)num;
+    } else if (key_equals(line, klen, "weight_kg")) {
+        if (!parse_u64(val, vlen, 3, &num) || (num && (num < PROFILE_MIN_KG || num > PROFILE_MAX_KG))) return false;
+        p->kg = (uint16_t)num;
+    }
     return true;
 }
 
@@ -241,18 +256,21 @@ bool storage_events_save(const EventList *list, const StorageIo *io) {
 
 bool storage_history_serialize(const RideHistory *h, uint8_t *out, size_t cap, size_t *out_size) {
     if (!h || !out || !out_size || cap == 0) return false;
-    int hdr = snprintf((char *)out, cap, "version=1\n");
+    int hdr = snprintf((char *)out, cap, "version=2\n");
     if (hdr <= 0 || (size_t)hdr >= cap) return false;
     size_t pos = (size_t)hdr;
     uint16_t count = h->count > WORKOUT_MAX_HISTORY ? WORKOUT_MAX_HISTORY : h->count;
     for (uint16_t i = 0; i < count; i++) {
         const RideHistoryItem *it = &h->items[i];
-        int n = snprintf((char *)out + pos, cap - pos, "%llu,%u,%u,%u,%u\n",
+        int n = snprintf((char *)out + pos, cap - pos, "%llu,%u,%u,%u,%u,%u,%u,%u,%u,%u\n",
                          (unsigned long long)it->timestamp_sec,
                          (unsigned)(it->mode == WORKOUT_MODE_INTERVALS ? 1u : 0u),
                          (unsigned)it->active_sec,
                          it->completed_naturally ? 1u : 0u,
-                         (unsigned)it->quests_completed);
+                         (unsigned)it->quests_completed,
+                         (unsigned)it->pulse.kcal_tenths, (unsigned)it->pulse.covered_sec,
+                         (unsigned)it->pulse.mean_bpm, (unsigned)it->pulse.peak_bpm,
+                         (unsigned)it->pulse.readings);
         if (n <= 0 || pos + (size_t)n >= cap) return false;
         pos += (size_t)n;
     }
@@ -260,20 +278,28 @@ bool storage_history_serialize(const RideHistory *h, uint8_t *out, size_t cap, s
     return true;
 }
 
-static bool parse_history_csv_line(const char *line, size_t len, RideHistoryItem *out) {
-    uint64_t fields[5] = {0};
+static bool parse_history_csv_line(const char *line, size_t len, bool extended, RideHistoryItem *out) {
+    uint64_t fields[10] = {0};
     size_t field = 0;
     size_t start = 0;
     for (size_t i = 0; i <= len; i++) {
         if (i == len || line[i] == ',') {
-            if (field >= 5u) return false;
+            if (field >= 10u) return false;
             size_t flen = i - start;
             if (!parse_u64(line + start, flen, field == 0 ? 19u : 10u, &fields[field])) return false;
             field++;
             start = i + 1;
         }
     }
-    if (field != 5u || fields[1] > 1ULL || fields[3] > 1ULL) return false;
+    if (field != (extended ? 10u : 5u) || fields[1] > 1ULL || fields[3] > 1ULL) return false;
+    if (fields[5] > UINT32_MAX || fields[6] > fields[2] || fields[6] > UINT32_MAX ||
+        fields[7] > fields[8] || fields[8] > PULSE_MAX_BPM || fields[9] > UINT16_MAX ||
+        (fields[9] && fields[7] < PULSE_MIN_BPM) ||
+        (!fields[9] && (fields[5] || fields[6] || fields[7] || fields[8]))) return false;
+    out->pulse = (PulseSummary){
+        .kcal_tenths = (uint32_t)fields[5], .covered_sec = (uint32_t)fields[6],
+        .mean_bpm = (uint16_t)fields[7], .peak_bpm = (uint16_t)fields[8], .readings = (uint16_t)fields[9],
+    };
     out->timestamp_sec = fields[0];
     out->mode = (WorkoutMode)fields[1];
     out->active_sec = fields[2] > UINT32_MAX ? UINT32_MAX : (uint32_t)fields[2];
@@ -285,6 +311,7 @@ static bool parse_history_csv_line(const char *line, size_t len, RideHistoryItem
 bool storage_history_deserialize(RideHistory *h, const uint8_t *buf, size_t size) {
     if (!h || !buf || size == 0 || size > STORAGE_HISTORY_BUF_SIZE) return false;
     RideHistory parsed;
+    bool extended = false;
     memset(&parsed, 0, sizeof(parsed));
     bool saw_version = false;
     size_t pos = 0;
@@ -299,11 +326,12 @@ bool storage_history_deserialize(RideHistory *h, const uint8_t *buf, size_t size
         if (len > 0) {
             const char *line = (const char *)(buf + start);
             if (!saw_version) {
-                if (len != 9 || memcmp(line, "version=1", 9) != 0) return false;
+                if (len != 9 || memcmp(line, "version=", 8) != 0 || (line[8] != '1' && line[8] != '2')) return false;
+                extended = line[8] == '2';
                 saw_version = true;
             } else if (parsed.count < WORKOUT_MAX_HISTORY) {
                 RideHistoryItem item;
-                if (parse_history_csv_line(line, len, &item)) {
+                if (parse_history_csv_line(line, len, extended, &item)) {
                     parsed.items[parsed.count++] = item;
                 }
             }

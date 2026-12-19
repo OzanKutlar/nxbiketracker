@@ -51,6 +51,7 @@ void workout_settings_defaults(WorkoutSettings *s) {
     s->events_enabled = true;
     s->event_freq = EVENT_FREQ_BALANCED;
     s->sound_enabled = true;
+    s->profile = (PulseProfile){0};
 }
 
 void workout_settings_clamp(WorkoutSettings *s) {
@@ -62,6 +63,10 @@ void workout_settings_clamp(WorkoutSettings *s) {
     s->warmup_half_min = clamp_u16(s->warmup_half_min, 0, 60);
     s->cooldown_half_min = clamp_u16(s->cooldown_half_min, 0, 60);
     if (s->event_freq >= EVENT_FREQ_COUNT) s->event_freq = EVENT_FREQ_BALANCED;
+    PulseProfile *p = &s->profile;
+    if ((unsigned)p->formula > FORMULA_MALE) p->formula = FORMULA_UNSET;
+    if (p->age < PROFILE_MIN_AGE || p->age > PROFILE_MAX_AGE) p->age = 0;
+    if (p->kg < PROFILE_MIN_KG || p->kg > PROFILE_MAX_KG) p->kg = 0;
 }
 
 void workout_events_defaults(EventList *list) {
@@ -427,6 +432,7 @@ static void record_ride_in_history(WorkoutState *w, bool completed_naturally, ui
         .active_sec = active_sec,
         .completed_naturally = completed_naturally,
         .quests_completed = w->completed_event_count,
+        .pulse = pulse_summary(&w->pulse),
     };
     h->count++;
     w->history_dirty = true;
@@ -456,6 +462,7 @@ bool workout_start(WorkoutState *w, uint64_t now_ms) {
     w->phase_index = 0;
     w->phase_remaining_ms = w->phases[0].duration_ms;
     w->total_active_ms = 0;
+    w->pulse = (RidePulse){0};
     w->last_ding_second = -1;
     w->is_running = true;
     w->is_paused = false;
@@ -567,6 +574,7 @@ static void advance_timer(WorkoutState *w, uint64_t delta_ms, uint64_t now_ms, u
             step_ms = (uint64_t)w->next_event_in_ms;
         }
 
+        pulse_advance(&w->pulse, w->total_active_ms, step_ms);
         w->total_active_ms += step_ms;
         w->phase_remaining_ms -= step_ms;
         remaining -= step_ms;

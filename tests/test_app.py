@@ -17,7 +17,7 @@ class AppIntegrationTests(unittest.TestCase):
         directory = Path(cls.build.name)
         cls.executable = directory / "app"
         flags = [
-            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
             "-DWORKOUT_UI_TEST_HOOK",
             '-DNXBIKETRACKER_DATA_DIR="test_data"',
             "-I" + str(ROOT / "tests/fakes"),
@@ -28,6 +28,10 @@ class AppIntegrationTests(unittest.TestCase):
             ("source/ui.c", "ui.o", []),
             ("source/ui_font_aa.c", "ui_font_aa.o", []),
             ("source/workout.c", "workout.o", []),
+            ("source/calories.c", "calories.o", []),
+            ("source/heartrate.c", "heartrate.o", []),
+            ("source/ir_camera.c", "ir_camera.o", []),
+            ("tests/fakes/irs.c", "irs.o", []),
             ("source/storage.c", "storage.o", []),
             ("source/sound.c", "sound.o", []),
             ("source/sound_synth.c", "sound_synth.o", []),
@@ -116,6 +120,29 @@ class AppIntegrationTests(unittest.TestCase):
         ui = [f for f in frames if f.startswith("UI ")]
         self.assertIn("scr=3", ui[-1])
         self.assertIn("endc=0", ui[-1])
+
+    def test_standalone_heartbeat_is_isolated_and_releases_the_camera(self):
+        frames = self.run_scenario("pulse-test")
+        self.assertTrue(any("scr=5" in f and "ir=1" in f for f in frames))
+        self.assertTrue(any("scr=0" in f and "starts=1" in f and "ir=0" in f for f in frames))
+        self.assertTrue(any("scr=3" in f and "ir=0" in f for f in frames))
+        self.assertTrue(all("checks=0" in f and "hist=0" in f for f in frames if f.startswith("UI ")))
+
+    def test_successful_standalone_check_is_discarded(self):
+        frames = self.run_scenario("pulse-isolation")
+        self.assertTrue(any("scr=3" in f and "starts=1 ir=0 checks=0" in f for f in frames))
+
+    def test_accepted_ir_pulse_reaches_ride_and_history(self):
+        frames = self.run_scenario("pulse-success")
+        self.assertTrue(any("scr=3" in f and "checks=1" in f for f in frames))
+        self.assertTrue(any("scr=4" in f and "hist=1" in f and "checks=1" in f for f in frames))
+
+    def test_minute_prompts_and_skip_do_not_interrupt_active_time(self):
+        frames = self.run_scenario("pulse-ride")
+        self.assertTrue(any("scr=3" in f and "act=0 " in f and "starts=1 ir=1" in f for f in frames))
+        self.assertTrue(any("act=59 " in f and "starts=1 ir=0" in f for f in frames))
+        self.assertTrue(any("act=60 " in f and "starts=2 ir=1" in f for f in frames))
+        self.assertTrue(any("pause=1" in f and "starts=2 ir=0" in f for f in frames))
 
     def test_audio_failure_keeps_app_working_silently(self):
         frames = self.run_scenario("audio-error-silent")

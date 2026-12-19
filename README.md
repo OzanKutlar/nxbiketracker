@@ -6,6 +6,7 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
 
 - **Zone 2 Steady & Intervals Modes**: Configure main duration (`30m` / `45m` / `60m` / `90m` presets or custom `1-360m`), Easy/Brisk intervals (`0.5-60m`), Warm-up (`0-30m`), and Cooldown (`0-30m`) with live total ride preview.
 - **Random Side-Quests + Built-in Mini-Timer**: Automatically pauses the bike timer during main workout phases (`Light` 15-20m, `Balanced` 10-15m, or `Frequent` 7-10m) with a shuffled non-repeating deck, auto-detected duration mini-timer (`30s` / `45s` / `60s` presets), Reroll, and Skip.
+- **Heartbeat** lets you test the right Joy-Con IR camera from Setup, then opt into one-minute pulse checks and estimated calorie totals during a ride.
 - **Synthesized Audio Cues (`audout`)**: Pure-C 48 kHz synthesized countdown beeps (5-1s), phase-change chimes, side-quest alerts, and ride-complete fanfare with automatic idle power-down.
 - **1280x720 Framebuffer UI**: Full Joy-Con/Pro Controller and touchscreen support, segmented color-coded progress bar, giant high-contrast countdown readable from an exercise bike, battery indicator, and optional `X` Screen Off mode.
 - **SD Card Persistence**: Atomic writes with backups under `sdmc:/switch/nxbiketracker/`:
@@ -25,7 +26,24 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
 - **Touchscreen**: Tap any tab, preset, stepper, toggle, or button
 - **+ (Plus)**: Exit to hbmenu
 
+### Heartbeat
+
+Select **Heartbeat** below **Recent Rides** in Setup. You can test without a profile or an active workout.
+
+1. Connect a right Joy-Con as player one or use the attached pair in handheld mode. Lightly cover the dark window on the bottom of the right Joy-Con with a fingertip.
+2. Press **A** or tap **Start test**. Hold still for up to 15 seconds. The graph shows the last eight seconds of reflected IR light on an automatic scale. The IR level and frame count let you check the camera separately from pulse detection.
+3. A steady pattern across several windows produces an estimated BPM. A flat signal, motion or a timeout means you should reposition your finger and retry. If no frames arrive, check the controller connection. Press **A** to retry or **B** to leave. Test readings are discarded.
+
+Use Up/Down to select a setting and Left/Right or the touchscreen buttons to change it. **Check every minute** is off by default. Choose a formula, age in years and weight in kg to enable calorie estimates. The first adjustment of a blank number shows 30 years or 70 kg as an editable starting point. Verify your entries. Without all three values the app can still track BPM. Changes save on leaving the screen.
+
+**During a ride** the first check starts with the timer, followed by a prompt at each multiple of 60 active seconds. Cover the IR window when prompted. The timer keeps running. Tap the bottom strip or press **ZL** to skip an active check or start a new one. Manual checks do not move the minute marks. Pauses and side-quests stop a scan and freeze active time. A scheduled check wakes a dark screen. Sound follows the existing sound setting.
+
+A valid pulse sets the estimated rate going forward. No calories are counted before the first reading or more than two active minutes after the last valid one. The summary shows how much ride time was covered. Average BPM is the mean of successful checks. The profile is stored in plain text in `settings.ini`. History version 2 adds tenths of a kcal, covered seconds, average and peak BPM, and number of checks. Existing version 1 rides are read with no pulse data. Older builds cannot read the new history format. No camera images or pulse traces are written to disk.
+
+**Limitations.** This experimental optical estimate can mistake rhythmic motion or lighting changes for a pulse. Compare against an independent monitor before relying on the readings. This is not a medical device. Total exercise kcal use [Keytel et al., 2005](https://pubmed.ncbi.nlm.nih.gov/15966347/), Table V, without a fitness measurement. Height is not an input. The study included regular exercisers aged 18-45 and weighing 47-120 kg. Results outside that group are extrapolations.
+
 ### Active Ride Screen
+- **ZL** or tap the pulse strip to skip or repeat a check when monitoring is enabled.
 - **A**: Pause / Resume
 - **R**: Skip Phase (`Finish Phase` on final stage)
 - **Y**: Trigger Side-Quest Now
@@ -53,8 +71,10 @@ python build.py --tests-only
 Build `nxbiketracker.nro` (requires devkitPro with `switch-dev` / `libnx`):
 
 ```bash
-python build.py --no-package
+python build.py --no-package --switch-ip ""
 ```
+
+The empty IP skips deployment. On hardware, compare several tests against a separate monitor, try removing the finger and disconnecting the controller, and confirm that a paused ride resumes on the same active-minute schedule. The host suite uses simulated camera data only.
 
 Build and deploy directly to a Switch running an anonymous FTP server:
 

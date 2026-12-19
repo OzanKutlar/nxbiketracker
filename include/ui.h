@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <switch.h>
 #include "workout.h"
+#include "ir_camera.h"
 
 #define UI_WIDTH 1280
 #define UI_HEIGHT 720
@@ -21,7 +22,8 @@ typedef enum {
     SETUP_FOCUS_EVENTS_VIEW = 10,
     SETUP_FOCUS_SOUND = 11,
     SETUP_FOCUS_HISTORY_VIEW = 12,
-    SETUP_FOCUS_COUNT = 13,
+    SETUP_FOCUS_HEARTBEAT = 13,
+    SETUP_FOCUS_COUNT = 14,
 } SetupFocusItem;
 
 typedef enum {
@@ -58,10 +60,19 @@ typedef enum {
     UI_HIT_QUEST_REROLL,
     UI_HIT_QUEST_SKIP,
     UI_HIT_SUMMARY_NEW_RIDE,
+    UI_HIT_HEARTBEAT,
+    UI_HIT_TEST_PULSE,
+    UI_HIT_PROFILE_MINUS,
+    UI_HIT_PROFILE_PLUS,
+    UI_HIT_RIDE_PULSE,
 } UiHit;
+
+enum { PROFILE_CHECKS, PROFILE_FORMULA, PROFILE_AGE, PROFILE_KG, PROFILE_ROWS };
 
 typedef struct {
     const WorkoutState *workout;
+    const IrCamera *camera;
+    unsigned profile_focus;
     unsigned setup_focus;
     unsigned events_scroll;
     unsigned history_scroll;

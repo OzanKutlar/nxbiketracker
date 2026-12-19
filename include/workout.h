@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "calories.h"
 
 #define WORKOUT_MAX_PHASES 204
 #define WORKOUT_MAX_PHASE_STEPS 200
@@ -53,6 +54,7 @@ typedef enum {
     SCREEN_HISTORY = 2,
     SCREEN_TRACKER = 3,
     SCREEN_SUMMARY = 4,
+    SCREEN_HEARTBEAT = 5,
 } WorkoutScreen;
 
 typedef struct {
@@ -65,6 +67,7 @@ typedef struct {
     bool events_enabled;
     uint8_t event_freq;        // EventFreq
     bool sound_enabled;
+    PulseProfile profile;
 } WorkoutSettings;
 
 typedef struct {
@@ -84,6 +87,7 @@ typedef struct {
     uint32_t active_sec;
     bool completed_naturally;
     uint16_t quests_completed;
+    PulseSummary pulse;
 } RideHistoryItem;
 
 typedef struct {
@@ -121,6 +125,7 @@ typedef struct {
     uint64_t phase_remaining_ms;
     uint64_t total_planned_ms;
     uint64_t total_active_ms;
+    RidePulse pulse;
     bool session_events_enabled;
     uint8_t session_event_freq;
     uint16_t event_deck[WORKOUT_MAX_EVENTS];

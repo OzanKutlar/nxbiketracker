@@ -111,3 +111,24 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count);
 int appletGetFocusState(void);
 bool appletMainLoop(void);
 Result appletSetAutoSleepDisabled(bool disabled);
+
+// Only the IR calls used by ir_camera.c. Device simulation is test-only.
+typedef enum { HidNpadIdType_No1, HidNpadIdType_Handheld = 0x20 } HidNpadIdType;
+typedef struct { unsigned id; } IrsIrCameraHandle;
+typedef enum { IrsIrCameraStatus_Available, IrsIrCameraStatus_Unsupported,
+               IrsIrCameraStatus_Unconnected } IrsIrCameraStatus;
+typedef struct { u32 light_target, preprocess, preprocess_intensity_threshold; } IrsMomentProcessorConfig;
+typedef struct { float average_intensity; } IrsMomentStatistic;
+typedef struct { s64 sampling_number; IrsMomentStatistic statistic[48]; } IrsMomentProcessorState;
+Result irsInitialize(void);
+void irsExit(void);
+Result irsGetIrCameraHandle(IrsIrCameraHandle *out, HidNpadIdType id);
+Result irsGetIrCameraStatus(IrsIrCameraHandle handle, IrsIrCameraStatus *out);
+void irsGetMomentProcessorDefaultConfig(IrsMomentProcessorConfig *out);
+Result irsRunMomentProcessor(IrsIrCameraHandle handle, const IrsMomentProcessorConfig *config);
+Result irsGetMomentProcessorStates(IrsIrCameraHandle handle, IrsMomentProcessorState *states, s32 count, s32 *out);
+Result irsStopImageProcessor(IrsIrCameraHandle handle);
+
+enum { FAKE_OK, FAKE_MISSING, FAKE_FROZEN, FAKE_NO_SIGNAL, FAKE_DISCONNECT, FAKE_INIT_FAIL, FAKE_RUN_FAIL };
+extern unsigned fake_ir_mode, fake_ir_starts;
+extern bool fake_ir_open, fake_ir_running;

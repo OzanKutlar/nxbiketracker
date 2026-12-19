@@ -49,6 +49,22 @@ Result appletSetAutoSleepDisabled(bool disabled) {
 
 bool appletMainLoop(void) {
     step++;
+    if (is("pulse-isolation")) {
+        now_ns += 100000000ULL;
+        return step < 117;
+    }
+    if (is("pulse-success")) {
+        now_ns += 100000000ULL;
+        return step < 124;
+    }
+    if (is("pulse-test")) {
+        now_ns += 40000000ULL;
+        return step < 15;
+    }
+    if (is("pulse-ride")) {
+        now_ns += step == 9 ? 58000000000ULL : 500000000ULL;
+        return step < 14;
+    }
     if (is("setup-start-complete")) {
         if (step <= 4) now_ns += 100000000ULL;
         else if (step == 5) now_ns += 296000000000ULL; // 4m56s into 5m warm-up -> 4s left (ding!)
@@ -97,6 +113,29 @@ void padUpdate(PadState *pad) { (void)pad; }
 
 u64 padGetButtonsDown(const PadState *pad) {
     (void)pad;
+    if (is("pulse-isolation")) {
+        if (step == 3) return HidNpadButton_A;
+        if (step == 110) return HidNpadButton_B;
+        if (step == 112) return HidNpadButton_ZR;
+    }
+    if (is("pulse-success")) {
+        if (step == 3 || step == 5 || step == 7 || step == 9) return HidNpadButton_Right;
+        if (step == 4 || step == 6 || step == 8) return HidNpadButton_Down;
+        if (step == 10) return HidNpadButton_B;
+        if (step == 11) return HidNpadButton_ZR;
+        if (step == 120 || step == 122) return HidNpadButton_B;
+    }
+    if (is("pulse-test")) {
+        if (step >= 2 && step <= 7) return HidNpadButton_Down;
+        if (step == 8 || step == 9) return HidNpadButton_A;
+        if (step == 11) return HidNpadButton_B;
+        if (step == 13) return HidNpadButton_ZR;
+    }
+    if (is("pulse-ride")) {
+        if (step == 6) return HidNpadButton_ZR;
+        if (step == 7) return HidNpadButton_ZL;
+        if (step == 12) return HidNpadButton_A;
+    }
     if (is("setup-start-complete")) {
         if (step == 2) return HidNpadButton_A; // Start Ride (default focus is START)
         if (step == 9) return HidNpadButton_R; // Skip Zone 2 -> Cooldown
@@ -157,6 +196,12 @@ static size_t emit_touch(HidTouchScreenState *states, size_t count, u32 x, u32 y
 
 size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     assert(touch_init);
+    if ((is("pulse-success") || is("pulse-isolation")) && step == 1) return emit_touch(states, count, 880, 452);
+    if (is("pulse-ride")) {
+        if (step == 1) return emit_touch(states, count, 880, 452);
+        if (step == 3) return emit_touch(states, count, 590, 186);
+        if (step == 5) return emit_touch(states, count, 1100, 600);
+    }
     if (is("touch-setup-and-tracker")) {
         if (step == 2) return emit_touch(states, count, 420, 110);  // Tap Intervals tab
         if (step == 4) return emit_touch(states, count, 100, 165);  // Tap 30m preset
@@ -277,7 +322,16 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
     } else if (vm && vm->workout) {
         const WorkoutState *w = vm->workout;
         const WorkoutPhase *p = workout_current_phase(w);
-        printf("UI scr=%d mode=%d main=%u run=%d pause=%d evt=%d endc=%d snd=%d ph=%u/%u ptype=%d act=%llu prem=%llu qdone=%u qtmr=%u hist=%u nat=%d hash=%08x\n",
+        if (is("pulse-isolation")) {
+            if (step == 109) assert(vm->camera->reading.status == HR_OK && vm->camera->reading.bpm);
+            if (step >= 110) assert(!vm->camera->reading.samples && !vm->camera->reading.bpm);
+            assert(!w->pulse.readings && !w->pulse.covered_ms && w->pulse.kcal == 0);
+        }
+        if (is("pulse-success") && w->screen == SCREEN_SUMMARY) {
+            assert(w->history.count == 1 && w->history.items[0].pulse.readings == 1);
+            assert(w->history.items[0].pulse.kcal_tenths > 0);
+        }
+        printf("UI scr=%d mode=%d main=%u run=%d pause=%d evt=%d endc=%d snd=%d ph=%u/%u ptype=%d act=%llu prem=%llu qdone=%u qtmr=%u hist=%u nat=%d starts=%u ir=%d checks=%u hash=%08x\n",
                (int)w->screen, (int)w->settings.mode, (unsigned)w->settings.main_min,
                w->is_running ? 1 : 0, w->is_paused ? 1 : 0, w->is_event_active ? 1 : 0,
                w->end_confirm_pending ? 1 : 0, w->settings.sound_enabled ? 1 : 0,
@@ -289,6 +343,7 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
                (unsigned)((w->quest_timer.remaining_ms + 999u) / 1000u),
                (unsigned)w->history.count,
                w->completed_naturally ? 1 : 0,
+               fake_ir_starts, fake_ir_running ? 1 : 0, (unsigned)w->pulse.readings,
                (unsigned)last_frame_hash);
     }
     putchar('\x1e');
@@ -299,9 +354,11 @@ int main(int argc, char **argv) {
     scenario = argv[1];
     int rc = nxbiketracker_main();
     assert(!lbl_active && !psm_active && !fb_active);
+    assert(!fake_ir_open && !fake_ir_running);
     assert(!audio_active && !audio_started);
     assert(backlight_on);
     assert(!auto_sleep_disabled);
+    if (is("pulse-success")) assert(fake_ir_starts == 1);
     assert(frames > 0);
     if (is("screen-off-wake")) assert(backlight_off_calls == 1 && backlight_on_calls == 1);
     if (is("setup-start-complete")) assert(auto_sleep_disable_calls == 1 && auto_sleep_enable_calls == 1);
