@@ -26,6 +26,7 @@ class AppIntegrationTests(unittest.TestCase):
         sources = [
             ("source/main.c", "main.o", ["-Dmain=nxbiketracker_main"]),
             ("source/ui.c", "ui.o", []),
+            ("source/ui_font_aa.c", "ui_font_aa.o", []),
             ("source/workout.c", "workout.o", []),
             ("source/storage.c", "storage.o", []),
             ("source/sound.c", "sound.o", []),

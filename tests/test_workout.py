@@ -333,3 +333,58 @@ int main(void) {
 """,
             ["source/sound_synth.c"],
         )
+
+    def test_vector_font_renders_smooth_antialiased_glyphs(self):
+        self.compile_and_run(
+            "test_ui_font_aa",
+            r"""
+#include "ui_font_aa.h"
+#include <assert.h>
+#include <string.h>
+
+static uint32_t fb[320 * 180];
+
+int main(void) {
+    ui_font_cache_reset();
+    UiSurface dst = {.fb = fb, .w = 320, .h = 180, .stride = 320};
+    for (int i = 0; i < 320 * 180; i++) fb[i] = 0xFF000000u;
+
+    // Proportional metrics: narrow 'i' must be strictly narrower than wide 'W'.
+    int wi = ui_font_measure("i", 24, UI_FONT_REGULAR, false);
+    int ww = ui_font_measure("W", 24, UI_FONT_REGULAR, false);
+    assert(wi > 0 && ww > wi);
+
+    // Tabular digits must all share identical advance width.
+    int w0 = ui_font_measure("0", 60, UI_FONT_BOLD, true);
+    int w1 = ui_font_measure("1", 60, UI_FONT_BOLD, true);
+    int w8 = ui_font_measure("8", 60, UI_FONT_BOLD, true);
+    assert(w0 == w1 && w1 == w8 && w0 > 20);
+
+    // Large curved digits must produce smooth intermediate anti-aliased edge pixels.
+    ui_font_draw_centered(&dst, 160, 12, "05:00", 140, UI_FONT_BOLD, (UiRgb){255, 255, 255}, 255, true);
+    unsigned solid = 0, antialiased = 0;
+    for (int i = 0; i < 320 * 180; i++) {
+        uint8_t r = (uint8_t)(fb[i] & 0xFFu);
+        if (r == 255u) solid++;
+        else if (r > 10u && r < 245u) antialiased++;
+    }
+    assert(solid > 500);
+    assert(antialiased > 200);
+
+    // Every printable ASCII character 33..126 must draw pixels without crashing.
+    char one[2] = {0, 0};
+    for (int ch = 33; ch <= 126; ch++) {
+        for (int i = 0; i < 320 * 40; i++) fb[i] = 0xFF000000u;
+        one[0] = (char)ch;
+        ui_font_draw(&dst, 8, 4, one, 24, UI_FONT_SEMIBOLD, (UiRgb){255, 255, 255}, 255, 0, false);
+        unsigned lit = 0;
+        for (int i = 0; i < 320 * 40; i++) {
+            if ((fb[i] & 0xFFu) > 0u) lit++;
+        }
+        assert(lit > 0);
+    }
+    return 0;
+}
+""",
+            ["source/ui_font_aa.c"],
+        )
