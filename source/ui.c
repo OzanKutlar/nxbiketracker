@@ -447,7 +447,6 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 480, false);
     } else if (w->screen == SCREEN_HEARTBEAT) {
         bx = draw_button_hint(c, bx, y + 15, "A", "Test / Retry", COL_GREEN_HI);
-        bx = draw_button_hint(c, bx, y + 15, "X", "Close-up", COL_SKY);
         (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_SKY);
         const char *hint = "Up/Down to select  *  Left/Right to change";
         ui_font_draw(c, 704, y + 21, hint, 17, UI_FONT_REGULAR, COL_MUTED, 255, 530, false);
@@ -682,8 +681,7 @@ static void draw_profile(Canvas *c, const UiViewModel *vm, const UiAnimator *ani
     ui_font_draw(c, 56, 505, "Estimates only. Not for medical use.", 17, UI_FONT_SEMIBOLD, COL_AMBER, 255, 560, false);
     ui_font_draw(c, 56, 532, "Profile saves to the SD card when you leave.", 16, UI_FONT_REGULAR, COL_DIM, 255, 560, false);
     bool retry = vm->camera && vm->camera->reading.status != HR_IDLE;
-    action(c, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H, retry ? "Retry test" : "Start test", COL_GREEN, 19);
-    action(c, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H, "Close-up test", COL_BTN, 19);
+    action(c, STEP_X, SUB_BTN_Y, STEP_W, SUB_BTN_H, retry ? "Retry test" : "Start test", COL_GREEN, 19);
 }
 
 // The upper tail of a repositioning spike should not set the vertical
@@ -786,10 +784,7 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         char controller[24] = "Handheld";
         if (cam->id != HidNpadIdType_Handheld)
             snprintf(controller, sizeof(controller), "Player %u", (unsigned)cam->id + 1u);
-        const char *image = cam->exposure == IR_DIM ? "Image - dim" :
-                            cam->exposure == IR_NEAR ? "Image - close" : "Image - normal";
-        const char *mode = cam->mode == IR_IMAGE ? image :
-                           cam->mode == IR_MOMENTS ? "Moments" : "Camera setup";
+        const char *mode = cam->mode == IR_IMAGE ? "Image - dim" : "Camera setup";
         snprintf(route, sizeof(route), "IR TEST  /  %s  /  %s", controller, mode);
     }
     ui_font_draw_centered(c, cx, 101, route, 17, UI_FONT_SEMIBOLD, COL_BLUE_LIGHT, 255, false);
@@ -807,9 +802,7 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
     else if (h->samples && cam) {
         char fps[20] = "-- fps";
         if (cam->fps) snprintf(fps, sizeof(fps), "%u fps", cam->fps);
-        if (cam->mode == IR_IMAGE)
-            snprintf(text, sizeof(text), "IR %.3f  *  %s  *  %u%% near white", (double)h->raw, fps, cam->clipped_pct);
-        else snprintf(text, sizeof(text), "IR %.5f  *  %s  *  Filtered IR", (double)h->raw, fps);
+        snprintf(text, sizeof(text), "IR %.3f  *  %s  *  %u%% near white", (double)h->raw, fps, cam->clipped_pct);
     }
     else if (h->status == HR_IDLE) snprintf(text, sizeof(text), "Press A or tap Start test");
     else snprintf(text, sizeof(text), "0 frames  *  %s", cam && cam->running ? "Starting" : "Test stopped");
@@ -823,9 +816,9 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         fill_rect(c, 698, 467, 520, 4, COL_INSET, 255);
         fill_rect(c, 698, 467, (int)(520 * elapsed / window), 4, COL_TEAL, 255);
     }
-    const char *help = "Rest your thumb lightly over the dark window at the bottom of the right Joy-Con. If the line stays flat, try Close-up (X).";
+    const char *help = "Rest your thumb lightly over the dark window at the bottom of the right Joy-Con and hold still.";
     if (h->status == HR_OK)
-        help = "The graph shows the last four seconds of filtered IR light. Press A or X to take another reading.";
+        help = "The graph shows the last four seconds of filtered IR light. Press A to take another reading.";
     else if (h->status == HR_FIRMWARE)
         help = "Update the Joy-Con in System Settings, then retry the test.";
     else if (h->status == HR_NO_FRAMES || h->status == HR_STALLED || h->status == HR_ERROR)
@@ -840,7 +833,7 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         else if (cam->quality == IR_DARK)
             help = "Center the pad of your thumb over the window. Check that the light map changes when you lift it, then hold still.";
         else if (cam->quality == IR_SLOW)
-            help = "The camera is updating too slowly. Press A to try the standard test.";
+            help = "The camera is updating too slowly. Press A to retry.";
         else help = "Keep your thumb still with light contact. The graph shows four seconds of filtered IR changes. Only a steady pattern gives BPM.";
     }
     ui_font_draw_wrapped(c, 698, 489, 515, 3, 23, help, 17, UI_FONT_REGULAR, COL_WHITE, 245, false);
@@ -1312,8 +1305,7 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
         return UI_HIT_NONE;
     }
     if (w->screen == SCREEN_HEARTBEAT) {
-        if (in_rect(x, y, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H)) return UI_HIT_TEST_PULSE;
-        if (in_rect(x, y, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H)) return UI_HIT_CLOSEUP;
+        if (in_rect(x, y, STEP_X, SUB_BTN_Y, STEP_W, SUB_BTN_H)) return UI_HIT_TEST_PULSE;
         if (in_rect(x, y, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H)) return UI_HIT_SUBVIEW_BACK;
         for (unsigned row = 0; row < PROFILE_ROWS; ++row) {
             int ry = HEART_ROW_Y + (int)row * HEART_ROW_DY;

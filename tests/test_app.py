@@ -140,8 +140,8 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertTrue(any("scr=3" in f and "ir=0" in f for f in frames))
         self.assertTrue(all("checks=0" in f and "hist=0" in f for f in frames if f.startswith("UI ")))
 
-    def test_closeup_by_button_and_touch(self):
-        frames = self.run_scenario("pulse-closeup")
+    def test_heartbeat_start_by_button_and_touch(self):
+        frames = self.run_scenario("pulse-touch")
         self.assertTrue(any("scr=5" in f and "starts=1 ir=1" in f for f in frames))
         self.assertTrue(any("scr=5" in f and "starts=2 ir=1" in f for f in frames))
         self.assertTrue(any("scr=0" in f and "starts=2 ir=0 checks=0" in f for f in frames))

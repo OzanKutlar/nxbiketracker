@@ -61,7 +61,7 @@ bool appletMainLoop(void) {
         now_ns += 100000000ULL;
         return step < 124;
     }
-    if (is("pulse-test") || is("pulse-closeup")) {
+    if (is("pulse-test") || is("pulse-touch")) {
         now_ns += 40000000ULL;
         return step < 15;
     }
@@ -129,9 +129,8 @@ u64 padGetButtonsDown(const PadState *pad) {
         if (step == 11) return HidNpadButton_ZR;
         if (step == 120 || step == 122) return HidNpadButton_B;
     }
-    if (is("pulse-test") || is("pulse-closeup")) {
+    if (is("pulse-test") || is("pulse-touch")) {
         if (step >= 2 && step <= 7) return HidNpadButton_Down;
-        if (step == 9 && is("pulse-closeup")) return HidNpadButton_X;
         if (step == 8 || step == 9) return HidNpadButton_A;
         if (step == 11) return HidNpadButton_B;
         if (step == 13) return HidNpadButton_ZR;
@@ -211,7 +210,7 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
         if (step == 9) return emit_touch(states, count, 1100, 600);
         if (step == 12) return emit_touch(states, count, 1100, 600);
     }
-    if (is("pulse-closeup") && step == 10) return emit_touch(states, count, 460, 600);
+    if (is("pulse-touch") && step == 10) return emit_touch(states, count, 460, 600);
     if ((is("pulse-success") || is("pulse-isolation")) && step == 1) return emit_touch(states, count, 880, 452);
     if (is("pulse-ride")) {
         if (step == 1) return emit_touch(states, count, 880, 452);
@@ -345,9 +344,8 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
             if (step == 5) assert(vm->events_scroll == 2);
             if (step >= 6) assert(vm->events_scroll == 0);
         }
-        if (is("pulse-closeup") && (step == 9 || step == 10)) {
-            assert(vm->camera->direct && vm->camera->mode == IR_IMAGE);
-            assert(vm->camera->exposure == IR_NEAR);
+        if (is("pulse-touch") && (step == 9 || step == 10)) {
+            assert(vm->camera->mode == IR_IMAGE);
         }
         if (is("pulse-isolation")) {
             if (step == 109) assert(vm->camera->reading.status == HR_OK && vm->camera->reading.bpm);
@@ -461,6 +459,10 @@ static void test_ui_targets(void) {
     assert(ui_list_stride(&w, 200, 350) == 0);
     w.history.count = 12;
     assert(ui_list_stride(&w, 200, 350) > 0 && !ui_list_stride(&w, 200, 600));
+    w.screen = SCREEN_HEARTBEAT;
+    assert(ui_hit_test(&vm, 80, 600, NULL) == UI_HIT_TEST_PULSE);
+    assert(ui_hit_test(&vm, 580, 600, NULL) == UI_HIT_TEST_PULSE);
+    assert(ui_hit_test(&vm, 1100, 600, NULL) == UI_HIT_SUBVIEW_BACK);
     w.screen = SCREEN_SUMMARY;
     w.completed_event_count = 8;
     assert(ui_list_stride(&w, 600, 425) > 0 && !ui_list_stride(&w, 600, 585));

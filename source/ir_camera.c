@@ -3,8 +3,7 @@
 
 enum {
     DISCOVERY_MS = 1500, PROBE_MS = 100, STARTUP_MS = 3000, STALL_MS = 2000,
-    QUALITY_MS = 1000, MAX_ADJUSTMENTS = 3,
-    IR_PIXELS = 20 * 15, IR_WORK_SIZE = 0x100000
+    QUALITY_MS = 1000, IR_PIXELS = 20 * 15, IR_WORK_SIZE = 0x100000
 };
 
 static Result stop_processor(IrCamera *cam) {
@@ -65,17 +64,10 @@ static Result run_image(IrCamera *cam) {
     IrsImageTransferProcessorConfig cfg;
     irsGetDefaultImageTransferProcessorConfig(&cfg);
     cfg.format = IrsImageTransferProcessorFormat_20x15;
-    // Reduce digital gain and integration time together for a fingertip.
-    // The dim group also reduces illumination at the lowest setting.
-    if (cam->exposure == IR_DIM) {
-        cfg.light_target = 2;
-        cfg.gain = 1;
-        cfg.exposure_time = 50000;    // ns
-    } else if (cam->exposure == IR_NEAR) {
-        cfg.light_target = 0;
-        cfg.gain = 2;
-        cfg.exposure_time = 150000;
-    }
+    // Dim illumination, minimum gain, and short integration time for a fingertip.
+    cfg.light_target = 2;
+    cfg.gain = 1;
+    cfg.exposure_time = 50000;    // ns
     return irsRunImageTransferProcessor(cam->handle, &cfg, IR_WORK_SIZE);
 }
 
@@ -89,23 +81,15 @@ static void reset_stream(IrCamera *cam, uint64_t now) {
     memset(cam->grid, 0, sizeof(cam->grid));
 }
 
-// Only one processor owns the handle at a time. If the statistics stream
-// cannot start, request the smallest grayscale frames and average in RAM.
+// Request 20x15 dim grayscale frames and average all pixels in RAM.
 static void begin_image(IrCamera *cam, uint64_t now) {
     Result rc = stop_processor(cam);
     if (R_FAILED(rc)) { finish(cam, HR_ERROR, rc); return; }
     cam->mode = IR_IMAGE;
-    // Do not let the exposure step itself register as a pulse.
     reset_stream(cam, now);
     rc = run_image(cam);
-    if (R_FAILED(rc) && cam->exposure != IR_NORMAL) {
-        // Keep the stock settings on controllers rejecting a custom preset.
-        cam->fixed_exposure = true;
-        cam->exposure = IR_NORMAL;
-        rc = run_image(cam);
-    }
     if (R_FAILED(rc)) {
-        // Both start calls can fail while the controller is waking. Give the
+        // Startup can fail while the controller is waking. Give the
         // service a bounded chance to become ready on subsequent UI ticks.
         if (now - cam->session_ms < DISCOVERY_MS) {
             cam->last_error = rc;
@@ -130,52 +114,18 @@ static void discover(IrCamera *cam, uint64_t now) {
     bool update = false;
     Result rc = irsCheckFirmwareUpdateNecessity(cam->handle, &update);
     if (R_SUCCEEDED(rc) && update) { finish(cam, HR_FIRMWARE, 0); return; }
-    if (cam->direct) { begin_image(cam, now); return; }
-    cam->mode = IR_MOMENTS;
-    cam->mode_ms = now;
-    cam->last_error = 0;
-    cam->reading.status = HR_STARTING;
-    IrsMomentProcessorConfig config;
-    irsGetMomentProcessorDefaultConfig(&config);
-    config.preprocess = 0;
-    config.preprocess_intensity_threshold = 0;
-    config.light_target = 0;
-    rc = irsRunMomentProcessor(cam->handle, &config);
-    if (R_FAILED(rc)) { begin_image(cam, now); return; }
-    cam->processor_started = true;
+    begin_image(cam, now);
 }
 
-static void start_scan(IrCamera *cam, uint64_t now, bool direct) {
+void ir_begin(IrCamera *cam, uint64_t now) {
     if (!cam) return;
     ir_cancel(cam);
-    *cam = (IrCamera){
-        .started_ms = now, .session_ms = now, .direct = direct,
-        .exposure = direct ? IR_NEAR : IR_NORMAL
-    };
+    *cam = (IrCamera){.started_ms = now, .session_ms = now};
     Result rc = irsInitialize();
     if (R_FAILED(rc)) { finish(cam, HR_ERROR, rc); return; }
     cam->initialized = cam->running = true;
     cam->reading.status = HR_LOOKING;
     discover(cam, now);
-}
-
-void ir_begin(IrCamera *cam, uint64_t now) { start_scan(cam, now, false); }
-void ir_begin_closeup(IrCamera *cam, uint64_t now) { start_scan(cam, now, true); }
-
-static bool read_moment(IrCamera *cam, float *level) {
-    IrsMomentProcessorState frame = {0};
-    s32 count = 0;
-    Result rc = irsGetMomentProcessorStates(cam->handle, &frame, 1, &count);
-    if (R_FAILED(rc)) { cam->last_error = rc; return false; }
-    if (count != 1 || frame.sampling_number < 0) return false;
-    uint64_t number = (uint64_t)frame.sampling_number;
-    if (cam->reading.samples && number <= cam->last_frame) return false;
-    cam->last_frame = number;
-    float sum = 0;
-    const unsigned regions = sizeof(frame.statistic) / sizeof(frame.statistic[0]);
-    for (unsigned i = 0; i < regions; ++i) sum += frame.statistic[i].average_intensity;
-    *level = sum / regions;
-    return true;
 }
 
 static bool read_image(IrCamera *cam, float *level) {
@@ -208,7 +158,7 @@ static bool read_image(IrCamera *cam, float *level) {
 
 // Use a whole second of fresh frames, independent of the detector's
 // resampled window. A constant nonzero stream can be just as unusable as zero.
-static bool check_light(IrCamera *cam, uint64_t now, float value) {
+static void check_light(IrCamera *cam, uint64_t now, float value) {
     if (!cam->window_frames) {
         cam->window_ms = now;
         cam->low = cam->high = value;
@@ -217,13 +167,11 @@ static bool check_light(IrCamera *cam, uint64_t now, float value) {
     if (value > cam->high) cam->high = value;
     ++cam->window_frames;
     uint64_t elapsed = now - cam->window_ms;
-    if (elapsed < QUALITY_MS) return false;
+    if (elapsed < QUALITY_MS) return;
     cam->fps = (unsigned)(((cam->window_frames - 1) * 1000ULL + elapsed / 2) / elapsed);
     cam->window_frames = 0;
-    bool image = cam->mode == IR_IMAGE;
-    bool dark = image ? cam->high < 5 : cam->high <= 0;
-    bool bright = image ? (cam->low > 235 || (cam->clipped_pct > 55 && cam->low > 145)) :
-                          (cam->low >= 248 && cam->high <= 255);
+    bool dark = cam->high < 5;
+    bool bright = cam->low > 235 || (cam->clipped_pct > 55 && cam->low > 145);
     bool flat = cam->high - cam->low <= cam->high * 0.00005f;
     if (dark) cam->quality = IR_DARK;
     else if (bright) cam->quality = IR_CLIPPED;
@@ -231,26 +179,6 @@ static bool check_light(IrCamera *cam, uint64_t now, float value) {
     else if (cam->fps < 8) cam->quality = IR_SLOW;
     else if (cam->high - cam->low > 0.16f * cam->high) cam->quality = IR_MOTION;
     else cam->quality = IR_VARYING;
-
-    if (!image && (flat || bright || dark || cam->quality == IR_SLOW)) {
-        cam->exposure = bright ? IR_NEAR : IR_NORMAL;
-        begin_image(cam, now);
-        return true;
-    }
-    if (!image || cam->fixed_exposure || cam->adjustments >= MAX_ADJUSTMENTS) return false;
-    IrExposure next = cam->exposure;
-    if (bright && next != IR_DIM) next = next == IR_NORMAL ? IR_NEAR : IR_DIM;
-    else if (dark && next != IR_NORMAL) next = next == IR_DIM ? IR_NEAR : IR_NORMAL;
-    else if (flat && !dark && !cam->adjustments) {
-        // A sensor may hit a constant ceiling below the near-white threshold.
-        if (next == IR_NORMAL) next = IR_NEAR;
-        else if (next == IR_NEAR) next = cam->high < 32 ? IR_NORMAL : IR_DIM;
-    }
-    if (next == cam->exposure) return false;
-    cam->exposure = next;
-    ++cam->adjustments;
-    begin_image(cam, now);
-    return true;
 }
 
 void ir_poll(IrCamera *cam, uint64_t now) {
@@ -263,15 +191,15 @@ void ir_poll(IrCamera *cam, uint64_t now) {
     }
     if (cam->mode == IR_DISCOVERY) { discover(cam, now); return; }
     float level = 0;
-    bool fresh = cam->mode == IR_MOMENTS ? read_moment(cam, &level) : read_image(cam, &level);
+    bool fresh = read_image(cam, &level);
     if (fresh && level >= 0 && level <= 65535) {
         if (!h->samples) cam->started_ms = now; // Give the detector a full measurement window.
         cam->last_error = 0;
-        if (check_light(cam, now, level)) return;
+        check_light(cam, now, level);
         // Keep raw light and frame timing for positioning. Break the
         // estimate across unusable frames, including sustained motion.
         bool invalid = (cam->quality != IR_SETTLING && cam->quality != IR_VARYING) ||
-                       (cam->mode == IR_IMAGE && (level < 5 || level > 245 || cam->clipped_pct > 70));
+                       level < 5 || level > 245 || cam->clipped_pct > 70;
         heart_feed(h, now, invalid ? 0 : level);
         if (invalid) {
             h->raw = level;
@@ -283,7 +211,5 @@ void ir_poll(IrCamera *cam, uint64_t now) {
     }
     uint64_t last = h->samples ? h->last_ms : cam->mode_ms;
     if (now < last || now - last < (h->samples ? STALL_MS : STARTUP_MS)) return;
-    if (cam->mode == IR_MOMENTS && h->samples <= 1 && right_style(cam->id))
-        begin_image(cam, now);
-    else no_stream(cam, cam->last_error);
+    no_stream(cam, cam->last_error);
 }

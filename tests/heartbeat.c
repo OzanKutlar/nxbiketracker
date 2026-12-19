@@ -62,18 +62,15 @@ static void test_camera(void) {
     assert(!fake_ir_open && !fake_ir_running && cam.reading.status == HR_CANCELLED);
 }
 
-static IrCamera run_scan(unsigned mode, bool closeup) {
+static IrCamera scan(unsigned mode) {
     IrCamera cam = {0};
     now_ms = 0;
     fake_ir_mode = mode;
-    if (closeup) ir_begin_closeup(&cam, now_ms);
-    else ir_begin(&cam, now_ms);
+    ir_begin(&cam, now_ms);
     for (; now_ms <= 25000 && cam.running; now_ms += 40) ir_poll(&cam, now_ms);
     assert(!fake_ir_running && !fake_ir_open && !cam.running);
     return cam;
 }
-
-static IrCamera scan(unsigned mode) { return run_scan(mode, false); }
 
 static void test_trace(void) {
     HeartReading weak = {0}, flat = {0};
@@ -119,15 +116,16 @@ static void test_noisy_signal(void) {
 
 static void test_contact(void) {
     IrCamera cam = scan(FAKE_COVER);
-    assert(cam.mode == IR_IMAGE && cam.exposure == IR_DIM && cam.adjustments == 1);
+    assert(cam.mode == IR_IMAGE);
     assert(cam.reading.status == HR_OK && cam.reading.bpm >= 118 && cam.reading.bpm <= 122);
     assert(cam.fps == 25 && !cam.clipped_pct && cam.grid[49] == 100);
-    assert(cam.started_ms > 3000 && cam.reading.samples > 200);
+    assert(cam.reading.samples > 200);
     cam = scan(FAKE_CONSTANT);
-    assert(cam.mode == IR_IMAGE && cam.reading.status == HR_OK);
+    assert(cam.mode == IR_IMAGE && cam.reading.status == HR_TIMEOUT && cam.quality == IR_FLAT);
+    assert(!cam.reading.bpm && fabs(cam.reading.raw - 92.5) < 0.01);
     cam = scan(FAKE_WHITE);
     assert(cam.reading.status == HR_TIMEOUT && !cam.reading.bpm && cam.quality == IR_CLIPPED);
-    assert(cam.exposure == IR_DIM && cam.clipped_pct == 100 && cam.reading.raw == 255);
+    assert(cam.clipped_pct == 100 && cam.reading.raw == 255);
     for (unsigned i = 0; i < 50; ++i) assert(cam.grid[i] == 255);
     cam = scan(FAKE_BLACK);
     assert(cam.reading.status == HR_TIMEOUT && cam.quality == IR_DARK && !cam.reading.bpm);
@@ -140,27 +138,13 @@ static void test_contact(void) {
     assert(cam.quality == IR_SLOW && cam.fps < 8 && !cam.reading.bpm);
 }
 
-static void test_closeup(void) {
-    IrCamera cam = run_scan(FAKE_OK, true);
-    assert(cam.mode == IR_IMAGE && cam.exposure == IR_NEAR && cam.reading.status == HR_OK);
-    assert(!cam.adjustments && cam.direct);
-    cam = run_scan(FAKE_COVER, true);
-    assert(cam.exposure == IR_DIM && cam.reading.status == HR_OK);
-    cam = run_scan(FAKE_DIM, true);
-    assert(cam.exposure == IR_NORMAL && cam.adjustments == 1 && cam.reading.status == HR_OK);
-    cam = run_scan(FAKE_REJECT_GAIN, true);
-    assert(cam.exposure == IR_NORMAL && cam.fixed_exposure && cam.reading.status == HR_OK);
-    cam = run_scan(FAKE_NO_FRAMES, true);
-    assert(cam.reading.status == HR_NO_FRAMES && !cam.reading.bpm);
-}
-
 static void test_discovery(void) {
     const unsigned modes[] = {FAKE_OK, FAKE_PAIRED, FAKE_PLAYER_TWO, FAKE_DELAYED_PAD, FAKE_SLOW, FAKE_WAKING};
     for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
         unsigned mode = modes[i];
         IrCamera cam = scan(mode);
         assert(cam.reading.status == HR_OK && cam.reading.samples > 200 && !cam.reading.error);
-        assert(cam.mode == IR_MOMENTS);
+        assert(cam.mode == IR_IMAGE);
         assert(cam.id == (mode == FAKE_PLAYER_TWO ? HidNpadIdType_No2 :
                           mode == FAKE_PAIRED ? HidNpadIdType_No1 : HidNpadIdType_Handheld));
     }
@@ -170,24 +154,20 @@ static void test_discovery(void) {
     assert(scan(FAKE_MISSING).reading.status == HR_UNAVAILABLE);
 }
 
-static void test_fallback(void) {
-    const unsigned modes[] = {FAKE_NO_MOMENTS, FAKE_IMAGES_ONLY, FAKE_ZERO_MOMENTS};
-    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
-        IrCamera cam = scan(modes[i]);
-        assert(cam.mode == IR_IMAGE && cam.reading.status == HR_OK);
-        assert(cam.reading.bpm >= 118 && cam.reading.bpm <= 122 && !cam.reading.error);
-    }
+static void test_startup(void) {
     IrCamera cam = scan(FAKE_NO_FRAMES);
     assert(cam.mode == IR_IMAGE && cam.reading.status == HR_NO_FRAMES && cam.reading.error == 0x303);
     assert(cam.selected && !cam.reading.samples && !cam.reading.bpm);
+    cam = scan(FAKE_RUN_FAIL);
+    assert(cam.reading.status == HR_NO_FRAMES && cam.reading.error == 0x202);
     fake_ir_mode = FAKE_MISSING;
     ir_begin(&cam, 0);
     assert(cam.running && !cam.processor_started);
     ir_cancel(&cam);
     assert(!fake_ir_open && !fake_ir_running);
-    fake_ir_mode = FAKE_IMAGES_ONLY;
+    fake_ir_mode = FAKE_OK;
     ir_begin(&cam, 0);
-    assert(cam.running && cam.mode == IR_IMAGE);
+    assert(cam.running && cam.mode == IR_IMAGE && cam.processor_started);
     ir_cancel(&cam);
     assert(!fake_ir_open && !fake_ir_running);
 }
@@ -268,9 +248,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[1], "trace")) test_trace();
     else if (!strcmp(argv[1], "noisy")) test_noisy_signal();
     else if (!strcmp(argv[1], "contact")) test_contact();
-    else if (!strcmp(argv[1], "closeup")) test_closeup();
     else if (!strcmp(argv[1], "discovery")) test_discovery();
-    else if (!strcmp(argv[1], "fallback")) test_fallback();
+    else if (!strcmp(argv[1], "startup")) test_startup();
     else if (!strcmp(argv[1], "ride")) test_ride();
     else if (!strcmp(argv[1], "storage")) test_storage();
     else return 2;

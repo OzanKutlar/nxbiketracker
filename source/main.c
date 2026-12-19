@@ -273,9 +273,8 @@ static void pulse_feedback(const AppActions *a, uint64_t now) {
     pulse_sound(a->w, ok ? WORKOUT_CUE_DING : WORKOUT_CUE_SOFT_TICK, now);
 }
 
-static void begin_check(const AppActions *a, uint64_t now, bool closeup) {
-    if (closeup) ir_begin_closeup(a->camera, now);
-    else ir_begin(a->camera, now);
+static void begin_check(const AppActions *a, uint64_t now) {
+    ir_begin(a->camera, now);
     if (a->camera->running) pulse_sound(a->w, WORKOUT_CUE_EVENT_CHIME, now);
     else pulse_feedback(a, now);
 }
@@ -291,7 +290,7 @@ static void update_heartbeat(const AppActions *a, uint64_t now, bool focused) {
     }
     if (ride && pulse_take_prompt(&w->pulse, w->total_active_ms)) {
         *a->screen_off = false;
-        if (!cam->running) begin_check(a, now, false);
+        if (!cam->running) begin_check(a, now);
     }
     if (*a->screen_off) ir_cancel(cam);
     if (cam->running) {
@@ -394,9 +393,8 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
     case UI_HIT_HEARTBEAT:
         open_heartbeat(a);
         return true;
-    case UI_HIT_CLOSEUP:
     case UI_HIT_TEST_PULSE:
-        begin_check(a, now_ms, hit == UI_HIT_CLOSEUP);
+        begin_check(a, now_ms);
         return true;
     case UI_HIT_PROFILE_MINUS:
     case UI_HIT_PROFILE_PLUS:
@@ -405,7 +403,7 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
     case UI_HIT_RIDE_PULSE:
         if (!w->is_running || w->is_paused || w->is_event_active || !s->profile.enabled) return false;
         if (a->camera->running) ir_cancel(a->camera);
-        else begin_check(a, now_ms, false);
+        else begin_check(a, now_ms);
         return true;
     case UI_HIT_OPEN_HISTORY:
         *a->setup_focus = SETUP_FOCUS_HISTORY_VIEW;
@@ -556,7 +554,6 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
     if (w->screen == SCREEN_HEARTBEAT) {
         if (down & HidNpadButton_B) return handle_touch_hit(a, UI_HIT_SUBVIEW_BACK, 0, now_ms, epoch_sec);
         if (down & HidNpadButton_A) return handle_touch_hit(a, UI_HIT_TEST_PULSE, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_X) return handle_touch_hit(a, UI_HIT_CLOSEUP, 0, now_ms, epoch_sec);
         unsigned row = *a->profile_focus;
         if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
             *repeat_dir = 0;

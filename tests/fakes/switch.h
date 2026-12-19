@@ -121,9 +121,6 @@ u32 hidGetNpadStyleSet(HidNpadIdType id);
 typedef struct { unsigned id; } IrsIrCameraHandle;
 typedef enum { IrsIrCameraStatus_Available, IrsIrCameraStatus_Unsupported,
                IrsIrCameraStatus_Unconnected } IrsIrCameraStatus;
-typedef struct { u32 light_target, preprocess, preprocess_intensity_threshold; } IrsMomentProcessorConfig;
-typedef struct { float average_intensity; } IrsMomentStatistic;
-typedef struct { s64 sampling_number; IrsMomentStatistic statistic[48]; } IrsMomentProcessorState;
 Result irsInitialize(void);
 void irsExit(void);
 Result irsGetIrCameraHandle(IrsIrCameraHandle *out, HidNpadIdType id);
@@ -135,14 +132,11 @@ typedef struct { u64 sampling_number; } IrsImageTransferProcessorState;
 void irsGetDefaultImageTransferProcessorConfig(IrsImageTransferProcessorConfig *out);
 Result irsRunImageTransferProcessor(IrsIrCameraHandle handle, const IrsImageTransferProcessorConfig *config, size_t size);
 Result irsGetImageTransferProcessorState(IrsIrCameraHandle handle, void *buffer, size_t size, IrsImageTransferProcessorState *out);
-void irsGetMomentProcessorDefaultConfig(IrsMomentProcessorConfig *out);
-Result irsRunMomentProcessor(IrsIrCameraHandle handle, const IrsMomentProcessorConfig *config);
-Result irsGetMomentProcessorStates(IrsIrCameraHandle handle, IrsMomentProcessorState *states, s32 count, s32 *out);
 Result irsStopImageProcessor(IrsIrCameraHandle handle);
 
 enum { FAKE_OK, FAKE_MISSING, FAKE_FROZEN, FAKE_NO_SIGNAL, FAKE_DISCONNECT, FAKE_INIT_FAIL, FAKE_RUN_FAIL,
-       FAKE_PAIRED, FAKE_PLAYER_TWO, FAKE_SLOW, FAKE_NO_MOMENTS, FAKE_IMAGES_ONLY, FAKE_NO_FRAMES,
-       FAKE_FW, FAKE_UNSUPPORTED, FAKE_DELAYED_PAD, FAKE_LOST, FAKE_ZERO_MOMENTS, FAKE_WAKING, FAKE_COVER, FAKE_WHITE,
-       FAKE_BLACK, FAKE_CONSTANT, FAKE_DIM, FAKE_SLOW_FRAMES, FAKE_REJECT_GAIN, FAKE_NOISY_ROOM };
+       FAKE_PAIRED, FAKE_PLAYER_TWO, FAKE_SLOW, FAKE_NO_FRAMES,
+       FAKE_FW, FAKE_UNSUPPORTED, FAKE_DELAYED_PAD, FAKE_LOST, FAKE_WAKING, FAKE_COVER, FAKE_WHITE,
+       FAKE_BLACK, FAKE_CONSTANT, FAKE_SLOW_FRAMES, FAKE_NOISY_ROOM };
 extern unsigned fake_ir_mode, fake_ir_starts;
 extern bool fake_ir_open, fake_ir_running;
