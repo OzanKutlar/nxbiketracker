@@ -25,6 +25,12 @@ class HeartbeatTests(unittest.TestCase):
     def test_sensor_lifecycle(self):
         subprocess.run([self.binary, "camera"], check=True, timeout=5)
 
+    def test_controller_routing_and_slow_camera(self):
+        subprocess.run([self.binary, "discovery"], check=True, timeout=5)
+
+    def test_image_transfer_and_failed_startup(self):
+        subprocess.run([self.binary, "fallback"], check=True, timeout=5)
+
     def test_calories_and_timing(self):
         subprocess.run([self.binary, "ride"], check=True, timeout=5)
 

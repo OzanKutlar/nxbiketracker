@@ -119,8 +119,15 @@ const char *heart_message(HeartStatus state) {
     case HR_WEAK: return "Weak signal - adjust your fingertip";
     case HR_STEADY: return "Checking pulse consistency";
     case HR_OK: return "Pulse detected";
-    case HR_UNAVAILABLE: return "Connect a right Joy-Con and retry";
-    case HR_ERROR: return "IR camera error - reconnect and retry";
+    case HR_LOOKING: return "Looking for a right Joy-Con";
+    case HR_STARTING: return "Starting the IR camera";
+    case HR_UNAVAILABLE: return "No right Joy-Con found by the app";
+    case HR_NO_FRAMES: return "Controller found - no IR frames";
+    case HR_STALLED: return "IR frames stopped - retry";
+    case HR_FIRMWARE: return "Controller firmware update needed";
+    case HR_UNSUPPORTED: return "Controller reports no IR support";
+    case HR_DISCONNECTED: return "Right Joy-Con disconnected";
+    case HR_ERROR: return "IR service error - see test details";
     case HR_TIMEOUT: return "No stable pulse - reposition and retry";
     case HR_CANCELLED: return "Check stopped";
     default: return "No reading";

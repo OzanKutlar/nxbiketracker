@@ -651,7 +651,9 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
 int main(void) {
     UiContext ui = {0};
     ScreenControl screen = {0};
-    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    // Expose additional Joy-Cons to IR discovery. The default pad still
+    // receives menu input from player one and handheld mode only.
+    padConfigureInput(8, HidNpadStyleSet_NpadStandard);
     PadState pad;
     padInitializeDefault(&pad);
     hidInitializeTouchScreen();

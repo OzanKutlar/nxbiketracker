@@ -113,7 +113,11 @@ bool appletMainLoop(void);
 Result appletSetAutoSleepDisabled(bool disabled);
 
 // Only the IR calls used by ir_camera.c. Device simulation is test-only.
-typedef enum { HidNpadIdType_No1, HidNpadIdType_Handheld = 0x20 } HidNpadIdType;
+typedef enum { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No8 = 7,
+               HidNpadIdType_Handheld = 0x20 } HidNpadIdType;
+enum { HidNpadStyleTag_NpadFullKey = 1, HidNpadStyleTag_NpadHandheld = 2,
+       HidNpadStyleTag_NpadJoyDual = 4, HidNpadStyleTag_NpadJoyRight = 16 };
+u32 hidGetNpadStyleSet(HidNpadIdType id);
 typedef struct { unsigned id; } IrsIrCameraHandle;
 typedef enum { IrsIrCameraStatus_Available, IrsIrCameraStatus_Unsupported,
                IrsIrCameraStatus_Unconnected } IrsIrCameraStatus;
@@ -124,11 +128,20 @@ Result irsInitialize(void);
 void irsExit(void);
 Result irsGetIrCameraHandle(IrsIrCameraHandle *out, HidNpadIdType id);
 Result irsGetIrCameraStatus(IrsIrCameraHandle handle, IrsIrCameraStatus *out);
+Result irsCheckFirmwareUpdateNecessity(IrsIrCameraHandle handle, bool *out);
+enum { IrsImageTransferProcessorFormat_20x15 = 4 };
+typedef struct { u32 format, light_target; } IrsImageTransferProcessorConfig;
+typedef struct { u64 sampling_number; } IrsImageTransferProcessorState;
+void irsGetDefaultImageTransferProcessorConfig(IrsImageTransferProcessorConfig *out);
+Result irsRunImageTransferProcessor(IrsIrCameraHandle handle, const IrsImageTransferProcessorConfig *config, size_t size);
+Result irsGetImageTransferProcessorState(IrsIrCameraHandle handle, void *buffer, size_t size, IrsImageTransferProcessorState *out);
 void irsGetMomentProcessorDefaultConfig(IrsMomentProcessorConfig *out);
 Result irsRunMomentProcessor(IrsIrCameraHandle handle, const IrsMomentProcessorConfig *config);
 Result irsGetMomentProcessorStates(IrsIrCameraHandle handle, IrsMomentProcessorState *states, s32 count, s32 *out);
 Result irsStopImageProcessor(IrsIrCameraHandle handle);
 
-enum { FAKE_OK, FAKE_MISSING, FAKE_FROZEN, FAKE_NO_SIGNAL, FAKE_DISCONNECT, FAKE_INIT_FAIL, FAKE_RUN_FAIL };
+enum { FAKE_OK, FAKE_MISSING, FAKE_FROZEN, FAKE_NO_SIGNAL, FAKE_DISCONNECT, FAKE_INIT_FAIL, FAKE_RUN_FAIL,
+       FAKE_PAIRED, FAKE_PLAYER_TWO, FAKE_SLOW, FAKE_NO_MOMENTS, FAKE_IMAGES_ONLY, FAKE_NO_FRAMES,
+       FAKE_FW, FAKE_UNSUPPORTED, FAKE_DELAYED_PAD, FAKE_LOST, FAKE_ZERO_MOMENTS, FAKE_WAKING };
 extern unsigned fake_ir_mode, fake_ir_starts;
 extern bool fake_ir_open, fake_ir_running;

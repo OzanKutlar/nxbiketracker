@@ -106,7 +106,7 @@ bool appletMainLoop(void) {
 }
 
 void padConfigureInput(unsigned players, unsigned styles) {
-    assert(players == 1 && styles == HidNpadStyleSet_NpadStandard);
+    assert(players == 8 && styles == HidNpadStyleSet_NpadStandard);
 }
 void padInitializeDefault(PadState *pad) { (void)pad; }
 void padUpdate(PadState *pad) { (void)pad; }

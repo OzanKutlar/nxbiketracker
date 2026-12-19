@@ -30,9 +30,10 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
 
 Select **Heartbeat** below **Recent Rides** in Setup. You can test without a profile or an active workout.
 
-1. Connect a right Joy-Con as player one or use the attached pair in handheld mode. Lightly cover the dark window on the bottom of the right Joy-Con with a fingertip.
-2. Press **A** or tap **Start test**. Hold still for up to 15 seconds. The graph shows the last eight seconds of reflected IR light on an automatic scale. The IR level and frame count let you check the camera separately from pulse detection.
-3. A steady pattern across several windows produces an estimated BPM. A flat signal, motion or a timeout means you should reposition your finger and retry. If no frames arrive, check the controller connection. Press **A** to retry or **B** to leave. Test readings are discarded.
+1. Press **A** or tap **Start test**. The app checks handheld mode first, then player slots 1 through 8 for a Joy-Con pair or right Joy-Con. Menu controls still use handheld or player one.
+2. Check the heading for the selected controller. **Moments** reads brightness statistics. If that mode cannot start, sends no frames or returns only zeros during startup, the app tries **Image 20x15** and averages the image in memory. Allow a few seconds for startup.
+3. Watch the frame count. Cover and uncover the bottom window of the right Joy-Con to check for a change in IR level. For a pulse reading, lightly cover it with a fingertip and keep still for up to 15 seconds after frames begin. The graph shows up to eight seconds on an automatic scale.
+4. If the test fails, note the controller, camera mode, frame count, status and any hexadecimal error code. A controller with no frames is a camera startup problem. A changing IR level without a BPM means the detector has not found a consistent pulse. Press **A** to retry or **B** to leave. Test samples are discarded.
 
 Use Up/Down to select a setting and Left/Right or the touchscreen buttons to change it. **Check every minute** is off by default. Choose a formula, age in years and weight in kg to enable calorie estimates. The first adjustment of a blank number shows 30 years or 70 kg as an editable starting point. Verify your entries. Without all three values the app can still track BPM. Changes save on leaving the screen.
 

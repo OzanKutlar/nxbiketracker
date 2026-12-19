@@ -40,6 +40,7 @@ static void test_camera(void) {
     IrCamera cam = {0};
     for (unsigned mode = 0; mode <= FAKE_RUN_FAIL; ++mode) {
         fake_ir_mode = mode;
+        now_ms = 0;
         ir_begin(&cam, 0);
         for (now_ms = 0; now_ms <= HR_TIMEOUT_MS && cam.running; now_ms += 40)
             ir_poll(&cam, now_ms);
@@ -48,9 +49,10 @@ static void test_camera(void) {
         if (mode == FAKE_OK) assert(h->status == HR_OK && h->bpm >= 118 && h->bpm <= 122);
         else assert(!h->bpm);
         if (mode == FAKE_MISSING) assert(h->status == HR_UNAVAILABLE);
-        if (mode == FAKE_FROZEN) assert(h->samples == 1 && h->status == HR_UNAVAILABLE);
+        if (mode == FAKE_FROZEN) assert(h->samples == 1 && h->status == HR_STALLED);
         if (mode == FAKE_NO_SIGNAL) assert(h->status == HR_TIMEOUT);
-        if (mode >= FAKE_DISCONNECT) assert(h->status == HR_ERROR && h->error);
+        if (mode == FAKE_INIT_FAIL) assert(h->status == HR_ERROR && h->error == 0x100);
+        if (mode == FAKE_DISCONNECT || mode == FAKE_RUN_FAIL) assert(h->status == HR_NO_FRAMES && h->error);
     }
     fake_ir_mode = FAKE_OK;
     ir_begin(&cam, 0);
@@ -58,6 +60,54 @@ static void test_camera(void) {
     ir_cancel(&cam);
     ir_cancel(&cam);
     assert(!fake_ir_open && !fake_ir_running && cam.reading.status == HR_CANCELLED);
+}
+
+static IrCamera scan(unsigned mode) {
+    IrCamera cam = {0};
+    now_ms = 0;
+    fake_ir_mode = mode;
+    ir_begin(&cam, now_ms);
+    for (; now_ms <= 25000 && cam.running; now_ms += 40) ir_poll(&cam, now_ms);
+    assert(!fake_ir_running && !fake_ir_open && !cam.running);
+    return cam;
+}
+
+static void test_discovery(void) {
+    const unsigned modes[] = {FAKE_OK, FAKE_PAIRED, FAKE_PLAYER_TWO, FAKE_DELAYED_PAD, FAKE_SLOW, FAKE_WAKING};
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        unsigned mode = modes[i];
+        IrCamera cam = scan(mode);
+        assert(cam.reading.status == HR_OK && cam.reading.samples > 200 && !cam.reading.error);
+        assert(cam.mode == IR_MOMENTS);
+        assert(cam.id == (mode == FAKE_PLAYER_TWO ? HidNpadIdType_No2 :
+                          mode == FAKE_PAIRED ? HidNpadIdType_No1 : HidNpadIdType_Handheld));
+    }
+    assert(scan(FAKE_FW).reading.status == HR_FIRMWARE);
+    assert(scan(FAKE_UNSUPPORTED).reading.status == HR_UNSUPPORTED);
+    assert(scan(FAKE_LOST).reading.status == HR_DISCONNECTED);
+    assert(scan(FAKE_MISSING).reading.status == HR_UNAVAILABLE);
+}
+
+static void test_fallback(void) {
+    const unsigned modes[] = {FAKE_NO_MOMENTS, FAKE_IMAGES_ONLY, FAKE_ZERO_MOMENTS};
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        IrCamera cam = scan(modes[i]);
+        assert(cam.mode == IR_IMAGE && cam.reading.status == HR_OK);
+        assert(cam.reading.bpm >= 118 && cam.reading.bpm <= 122 && !cam.reading.error);
+    }
+    IrCamera cam = scan(FAKE_NO_FRAMES);
+    assert(cam.mode == IR_IMAGE && cam.reading.status == HR_NO_FRAMES && cam.reading.error == 0x303);
+    assert(cam.selected && !cam.reading.samples && !cam.reading.bpm);
+    fake_ir_mode = FAKE_MISSING;
+    ir_begin(&cam, 0);
+    assert(cam.running && !cam.processor_started);
+    ir_cancel(&cam);
+    assert(!fake_ir_open && !fake_ir_running);
+    fake_ir_mode = FAKE_IMAGES_ONLY;
+    ir_begin(&cam, 0);
+    assert(cam.running && cam.mode == IR_IMAGE);
+    ir_cancel(&cam);
+    assert(!fake_ir_open && !fake_ir_running);
 }
 
 static void test_ride(void) {
@@ -133,6 +183,8 @@ int main(int argc, char **argv) {
     assert(argc == 2);
     if (!strcmp(argv[1], "signal")) test_signal();
     else if (!strcmp(argv[1], "camera")) test_camera();
+    else if (!strcmp(argv[1], "discovery")) test_discovery();
+    else if (!strcmp(argv[1], "fallback")) test_fallback();
     else if (!strcmp(argv[1], "ride")) test_ride();
     else if (!strcmp(argv[1], "storage")) test_storage();
     else return 2;

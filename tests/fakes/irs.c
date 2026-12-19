@@ -3,6 +3,24 @@
 
 unsigned fake_ir_mode, fake_ir_starts;
 bool fake_ir_open, fake_ir_running;
+static bool image_mode;
+
+static u64 clock_ms(void) {
+    return armTicksToNs(armGetSystemTick()) / 1000000;
+}
+
+u32 hidGetNpadStyleSet(HidNpadIdType id) {
+    if (fake_ir_mode == FAKE_MISSING) return 0;
+    if (fake_ir_mode == FAKE_DELAYED_PAD && clock_ms() < 600) return 0;
+    if (fake_ir_mode == FAKE_LOST && clock_ms() >= 400) return 0;
+    if (fake_ir_mode == FAKE_PAIRED)
+        return id == HidNpadIdType_No1 ? HidNpadStyleTag_NpadJoyDual : 0;
+    if (fake_ir_mode == FAKE_PLAYER_TWO) {
+        if (id == HidNpadIdType_No1) return HidNpadStyleTag_NpadFullKey;
+        return id == HidNpadIdType_No2 ? HidNpadStyleTag_NpadJoyRight : 0;
+    }
+    return id == HidNpadIdType_Handheld ? HidNpadStyleTag_NpadHandheld : 0;
+}
 
 Result irsInitialize(void) {
     assert(!fake_ir_open);
@@ -24,8 +42,16 @@ Result irsGetIrCameraHandle(IrsIrCameraHandle *out, HidNpadIdType id) {
 
 Result irsGetIrCameraStatus(IrsIrCameraHandle handle, IrsIrCameraStatus *out) {
     assert(fake_ir_open && out);
-    *out = fake_ir_mode == FAKE_MISSING || handle.id != HidNpadIdType_Handheld
+    // Reproduce a stale status before activation even for attached controllers.
+    if (fake_ir_mode == FAKE_UNSUPPORTED) *out = IrsIrCameraStatus_Unsupported;
+    else *out = !fake_ir_running || !hidGetNpadStyleSet(handle.id)
         ? IrsIrCameraStatus_Unconnected : IrsIrCameraStatus_Available;
+    return 0;
+}
+
+Result irsCheckFirmwareUpdateNecessity(IrsIrCameraHandle handle, bool *out) {
+    assert(fake_ir_open && hidGetNpadStyleSet(handle.id) && out);
+    *out = fake_ir_mode == FAKE_FW;
     return 0;
 }
 
@@ -34,29 +60,64 @@ void irsGetMomentProcessorDefaultConfig(IrsMomentProcessorConfig *out) {
 }
 
 Result irsRunMomentProcessor(IrsIrCameraHandle handle, const IrsMomentProcessorConfig *config) {
-    assert(fake_ir_open && !fake_ir_running && handle.id == HidNpadIdType_Handheld && config);
-    if (fake_ir_mode == FAKE_RUN_FAIL) return 0x200;
+    assert(fake_ir_open && !fake_ir_running && hidGetNpadStyleSet(handle.id) && config);
+    if (fake_ir_mode == FAKE_WAKING && clock_ms() < 750) return 0x201;
+    if (fake_ir_mode == FAKE_RUN_FAIL || fake_ir_mode == FAKE_IMAGES_ONLY ||
+        fake_ir_mode == FAKE_UNSUPPORTED) return 0x200;
     ++fake_ir_starts;
     fake_ir_running = true;
+    image_mode = false;
     return 0;
+}
+
+static float light(void) {
+    unsigned t = (unsigned)(clock_ms() % 500);
+    return 100.0f + (float)(t > 250 ? 500 - t : t) / 125;
 }
 
 Result irsGetMomentProcessorStates(IrsIrCameraHandle handle, IrsMomentProcessorState *state,
                                   s32 count, s32 *out) {
-    assert(fake_ir_running && handle.id == HidNpadIdType_Handheld && count == 1);
-    if (fake_ir_mode == FAKE_DISCONNECT) return 0x300;
-    *out = 1;
-    u64 ms = armTicksToNs(armGetSystemTick()) / 1000000;
-    state->sampling_number = fake_ir_mode == FAKE_FROZEN ? 7 : (s64)(ms / 20);
-    unsigned t = (unsigned)(ms % 500);
-    float intensity = 100.0f;
-    if (fake_ir_mode != FAKE_NO_SIGNAL) intensity += (float)(t > 250 ? 500 - t : t) / 125;
+    assert(fake_ir_running && !image_mode && count == 1);
+    if (fake_ir_mode == FAKE_DISCONNECT || !hidGetNpadStyleSet(handle.id)) return 0x300;
+    if (fake_ir_mode == FAKE_SLOW && clock_ms() < 2400) return 0x301;
+    *out = (fake_ir_mode == FAKE_NO_MOMENTS || fake_ir_mode == FAKE_NO_FRAMES) ? 0 : 1;
+    state->sampling_number = fake_ir_mode == FAKE_FROZEN ? 7 : (s64)(clock_ms() / 20);
+    float intensity = fake_ir_mode == FAKE_NO_SIGNAL ? 100.0f : light();
+    if (fake_ir_mode == FAKE_ZERO_MOMENTS) intensity = 0;
     for (int i = 0; i < 48; i++) state->statistic[i].average_intensity = intensity;
     return 0;
 }
 
+void irsGetDefaultImageTransferProcessorConfig(IrsImageTransferProcessorConfig *out) {
+    *out = (IrsImageTransferProcessorConfig){0};
+}
+
+Result irsRunImageTransferProcessor(IrsIrCameraHandle handle, const IrsImageTransferProcessorConfig *config,
+                                    size_t size) {
+    assert(fake_ir_open && !fake_ir_running && hidGetNpadStyleSet(handle.id));
+    assert(config && config->format == IrsImageTransferProcessorFormat_20x15 && !(size % 4096));
+    if (fake_ir_mode == FAKE_WAKING && clock_ms() < 750) return 0x203;
+    if (fake_ir_mode == FAKE_RUN_FAIL || fake_ir_mode == FAKE_UNSUPPORTED) return 0x202;
+    ++fake_ir_starts;
+    fake_ir_running = true;
+    image_mode = true;
+    return 0;
+}
+
+Result irsGetImageTransferProcessorState(IrsIrCameraHandle handle, void *buffer, size_t size,
+                                        IrsImageTransferProcessorState *out) {
+    assert(fake_ir_running && image_mode && size == 300 && out && buffer);
+    if (!hidGetNpadStyleSet(handle.id) || fake_ir_mode == FAKE_DISCONNECT || fake_ir_mode == FAKE_NO_FRAMES)
+        return 0x303;
+    out->sampling_number = fake_ir_mode == FAKE_FROZEN ? 3 : clock_ms() / 20;
+    unsigned total = (unsigned)(light() * size);
+    for (unsigned i = 0; i < size; ++i) ((u8 *)buffer)[i] = (u8)(total / size + (i < total % size));
+    return 0;
+}
+
 Result irsStopImageProcessor(IrsIrCameraHandle handle) {
-    assert(fake_ir_running && handle.id == HidNpadIdType_Handheld);
+    (void)handle;
+    assert(fake_ir_running);
     fake_ir_running = false;
     return 0;
 }

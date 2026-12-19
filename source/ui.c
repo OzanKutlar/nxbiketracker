@@ -766,7 +766,16 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm) {
     const HeartReading empty = {0};
     const HeartReading *h = cam ? &cam->reading : &empty;
     int cx = RIGHT_X + RIGHT_W / 2;
-    ui_font_draw(c, 698, 102, "RIGHT JOY-CON  /  IR TEST", 17, UI_FONT_BOLD, COL_SKY, 255, 0, false);
+    char route[70] = "RIGHT JOY-CON  /  IR TEST";
+    if (cam && cam->selected) {
+        char controller[24] = "Handheld";
+        if (cam->id != HidNpadIdType_Handheld)
+            snprintf(controller, sizeof(controller), "Player %u", (unsigned)cam->id + 1u);
+        const char *mode = cam->mode == IR_IMAGE ? "Image 20x15" :
+                           cam->mode == IR_MOMENTS ? "Moments" : "Camera setup";
+        snprintf(route, sizeof(route), "IR TEST  /  %s  /  %s", controller, mode);
+    }
+    ui_font_draw(c, 698, 102, route, 17, UI_FONT_BOLD, COL_SKY, 255, 515, false);
     char text[100] = "--";
     if (h->status == HR_OK) snprintf(text, sizeof(text), "%u", h->bpm);
     ui_font_draw_centered(c, cx, 130, text, 82, UI_FONT_BOLD, COL_WHITE, 255, true);
@@ -775,7 +784,7 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm) {
                h->status == HR_WEAK || h->status >= HR_UNAVAILABLE ? COL_AMBER : COL_SKY;
     ui_font_draw_centered(c, cx, 252, heart_message(h->status), 19, UI_FONT_SEMIBOLD, tone, 255, false);
     draw_ir_trace(c, h);
-    if (h->error) snprintf(text, sizeof(text), "IR error 0x%08X", (unsigned)h->error);
+    if (h->error) snprintf(text, sizeof(text), "IR error 0x%08X  *  %u frames", (unsigned)h->error, h->samples);
     else if (h->samples) {
         float low = h->raw, high = h->raw;
         unsigned first = h->count > HR_HZ ? h->count - HR_HZ : 0;
@@ -787,9 +796,10 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm) {
             high - low < high * 0.0002f ? "Flat" : high - low > high * 0.15f ? "Unsteady" : "Varying";
         snprintf(text, sizeof(text), "IR %.3f  *  %u frames  *  %s", (double)h->raw, h->samples, quality);
     }
-    else snprintf(text, sizeof(text), "Waiting for IR samples");
+    else if (h->status == HR_IDLE) snprintf(text, sizeof(text), "Press A or tap Start test");
+    else snprintf(text, sizeof(text), "0 frames  *  %s", cam && cam->running ? "Starting" : "Test stopped");
     ui_font_draw(c, 698, 438, text, 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, 398, false);
-    if (cam && cam->running) {
+    if (cam && cam->running && h->samples) {
         uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
         if (elapsed > HR_TIMEOUT_MS) elapsed = HR_TIMEOUT_MS;
         snprintf(text, sizeof(text), "%us / 15s", (unsigned)(elapsed / 1000));
@@ -797,9 +807,16 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm) {
         fill_rect(c, 698, 467, 520, 4, COL_INSET, 255);
         fill_rect(c, 698, 467, (int)(520 * elapsed / HR_TIMEOUT_MS), 4, COL_TEAL, 255);
     }
-    ui_font_draw_wrapped(c, 698, 489, 515, 3, 23,
-        "Lightly cover the dark window on the bottom of the right Joy-Con with a fingertip. Keep still for up to 15 seconds.",
-        17, UI_FONT_REGULAR, COL_WHITE, 245, false);
+    const char *help = "Lightly cover the dark window on the bottom of the right Joy-Con with a fingertip. Keep still for up to 15 seconds.";
+    if (h->status == HR_FIRMWARE)
+        help = "Update the Joy-Con in System Settings, then retry the test.";
+    else if (h->status == HR_NO_FRAMES || h->status == HR_STALLED || h->status == HR_ERROR)
+        help = "Retry with A. If it fails again, note the controller and mode above, the frame count and any IR error code.";
+    else if (h->status == HR_UNAVAILABLE || h->status == HR_DISCONNECTED)
+        help = "Check Change Grip/Order or attach the right Joy-Con, then press A to retry.";
+    else if (h->status == HR_UNSUPPORTED)
+        help = "Try a right Joy-Con with an IR Motion Camera.";
+    ui_font_draw_wrapped(c, 698, 489, 515, 3, 23, help, 17, UI_FONT_REGULAR, COL_WHITE, 245, false);
     ui_font_draw(c, 698, 595, "Test readings are discarded.", 16, UI_FONT_REGULAR, COL_DIM, 255, 285, false);
     fill_round_rect(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, 12, COL_BTN, 255);
     ui_font_draw_centered(c, SUB_BACK_X + SUB_BACK_W / 2, SUB_BTN_Y + 16, "Back (B)", 19, UI_FONT_BOLD, COL_WHITE, 255, false);
@@ -1038,7 +1055,9 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm) {
     if (w->is_paused || !cam) return;
     bool reading = cam->running;
     char line[164];
-    if (reading) {
+    if (reading && !cam->reading.samples) {
+        snprintf(line, sizeof(line), "%s  *  Skip (ZL)", heart_message(cam->reading.status));
+    } else if (reading) {
         uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
         unsigned left = elapsed < HR_TIMEOUT_MS ? (unsigned)((HR_TIMEOUT_MS - elapsed + 999) / 1000) : 0;
         snprintf(line, sizeof(line), "Cover right Joy-Con IR  *  %s  *  %us left  *  Skip (ZL)",
