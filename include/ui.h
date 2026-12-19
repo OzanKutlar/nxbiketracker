@@ -87,10 +87,19 @@ typedef struct {
     char version[24];
 } UiViewModel;
 
+enum { UI_LIST_ROWS = 6, UI_SUMMARY_ROWS = 5 };
+
 typedef struct {
-    float bg_r, bg_g, bg_b;
-    bool bg_initialized;
+    float start, value, target;
+    uint64_t changed_ms;
+} UiTransition;
+
+typedef struct {
+    bool initialized, busy;
+    WorkoutScreen screen;
     uint64_t last_ms;
+    UiTransition red, green, blue, tab, events, sound, scroll, progress;
+    UiTransition focus[SETUP_FOCUS_COUNT], preset[4];
 } UiAnimator;
 
 typedef struct {
@@ -105,4 +114,6 @@ void ui_draw(UiContext *ui, const UiViewModel *vm);
 void ui_draw_black(UiContext *ui);
 void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t stride_px,
                          const UiViewModel *vm, UiAnimator *anim);
+// Row height for a swipe starting in a visible scrollable list, otherwise zero.
+int ui_list_stride(const WorkoutState *w, int x, int y);
 UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out);

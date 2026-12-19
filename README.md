@@ -8,7 +8,7 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
 - **Random Side-Quests + Built-in Mini-Timer**: Automatically pauses the bike timer during main workout phases (`Light` 15-20m, `Balanced` 10-15m, or `Frequent` 7-10m) with a shuffled non-repeating deck, auto-detected duration mini-timer (`30s` / `45s` / `60s` presets), Reroll, and Skip.
 - **Heartbeat** lets you test the right Joy-Con IR camera from Setup, then opt into one-minute pulse checks and estimated calorie totals during a ride.
 - **Synthesized Audio Cues (`audout`)**: Pure-C 48 kHz synthesized countdown beeps (5-1s), phase-change chimes, side-quest alerts, and ride-complete fanfare with automatic idle power-down.
-- **1280x720 Framebuffer UI**: Full Joy-Con/Pro Controller and touchscreen support, segmented color-coded progress bar, giant high-contrast countdown readable from an exercise bike, battery indicator, and optional `X` Screen Off mode.
+- **1280x720 display** with a centered phase countdown, a color-coded progress bar, the upcoming stage, a battery indicator and optional screen-off mode. Phase colors fade over half a second. Timers and controls respond independently of the transitions.
 - **SD Card Persistence**: Atomic writes with backups under `sdmc:/switch/nxbiketracker/`:
   - `settings.ini` — remembers your workout configuration and sound setting
   - `events.txt` — plain text list of custom side-quests (one per line)
@@ -23,7 +23,8 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
 - **A**: Activate / toggle / open sub-view / start ride when on `START RIDE`
 - **L / R**: Switch between `Zone 2 Steady` and `Intervals`
 - **ZR**: Quick Start Ride
-- **Touchscreen**: Tap any tab, preset, stepper, toggle, or button
+- Tap a tab, preset, stepper, checkbox or button on the touchscreen. Easy and Brisk durations appear in Intervals mode.
+- Swipe vertically or press Up/Down to scroll through events, saved rides and completed side-quests. The blue scroll indicator shows your place.
 - **+ (Plus)**: Exit to hbmenu
 
 ### Heartbeat

@@ -382,6 +382,7 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
         return true;
     case UI_HIT_OPEN_EVENTS:
         if (!s->events_enabled) return false;
+        *a->setup_focus = SETUP_FOCUS_EVENTS_VIEW;
         *a->events_scroll = 0;
         w->screen = SCREEN_EVENTS;
         return true;
@@ -407,6 +408,7 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
         else begin_check(a, now_ms, false);
         return true;
     case UI_HIT_OPEN_HISTORY:
+        *a->setup_focus = SETUP_FOCUS_HISTORY_VIEW;
         *a->history_scroll = 0;
         w->clear_history_pending = false;
         w->screen = SCREEN_HISTORY;
@@ -581,7 +583,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
             if (*a->events_scroll > 0) { (*a->events_scroll)--; return true; }
         }
         if (down & HidNpadButton_AnyDown) {
-            if (*a->events_scroll + 6u < w->event_pool.count) { (*a->events_scroll)++; return true; }
+            if (*a->events_scroll + UI_LIST_ROWS < w->event_pool.count) { (*a->events_scroll)++; return true; }
         }
         return false;
     }
@@ -597,7 +599,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
             if (*a->history_scroll > 0) { (*a->history_scroll)--; return true; }
         }
         if (down & HidNpadButton_AnyDown) {
-            if (*a->history_scroll + 6u < w->history.count) { (*a->history_scroll)++; return true; }
+            if (*a->history_scroll + UI_LIST_ROWS < w->history.count) { (*a->history_scroll)++; return true; }
         }
         return false;
     }
@@ -645,10 +647,37 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
             if (*a->summary_scroll > 0) { (*a->summary_scroll)--; return true; }
         }
         if (down & HidNpadButton_AnyDown) {
-            if (*a->summary_scroll + 5u < w->completed_event_count) { (*a->summary_scroll)++; return true; }
+            if (*a->summary_scroll + UI_SUMMARY_ROWS < w->completed_event_count) { (*a->summary_scroll)++; return true; }
         }
     }
     return false;
+}
+
+typedef struct {
+    WorkoutScreen screen;
+    unsigned first;
+    int y, stride;
+} ListDrag;
+
+static void drag_list(ListDrag *drag, const AppActions *a, int y) {
+    const WorkoutState *w = a->w;
+    if (!drag->stride || drag->screen != w->screen) return;
+    unsigned *scroll;
+    int limit;
+    if (w->screen == SCREEN_EVENTS) {
+        scroll = a->events_scroll;
+        limit = w->event_pool.count - UI_LIST_ROWS;
+    } else if (w->screen == SCREEN_HISTORY) {
+        scroll = a->history_scroll;
+        limit = w->history.count - UI_LIST_ROWS;
+    } else if (w->screen == SCREEN_SUMMARY) {
+        scroll = a->summary_scroll;
+        limit = w->completed_event_count - UI_SUMMARY_ROWS;
+    } else return;
+    int delta = drag->y - y;
+    int bias = delta < 0 ? -drag->stride / 2 : drag->stride / 2;
+    int row = (int)drag->first + (delta + bias) / drag->stride;
+    *scroll = limit <= 0 || row <= 0 ? 0 : (unsigned)(row > limit ? limit : row);
 }
 
 int main(void) {
@@ -688,6 +717,7 @@ int main(void) {
     bool screen_off = false;
     bool auto_sleep_disabled = false;
     bool touch_down = false;
+    ListDrag drag = {0};
     int repeat_dir = 0;
     uint64_t repeat_at_ms = 0;
     uint64_t next_battery_poll = 0;
@@ -747,6 +777,7 @@ int main(void) {
             bool has_touch = (hidGetTouchScreenStates(&tst, 1) > 0 && tst.count > 0);
             if (has_touch && !touch_down) {
                 touch_down = true;
+                drag.stride = 0;
                 if (screen_off) {
                     screen_off = false;
                 } else {
@@ -757,8 +788,16 @@ int main(void) {
                     UiHit hit = ui_hit_test(&hit_vm, tx, ty, &arg);
                     if (hit != UI_HIT_NONE) {
                         (void)handle_touch_hit(&actions, hit, arg, now_ms, epoch_sec);
+                    } else {
+                        drag.screen = workout.screen;
+                        drag.first = workout.screen == SCREEN_EVENTS ? events_scroll :
+                                     workout.screen == SCREEN_HISTORY ? history_scroll : summary_scroll;
+                        drag.y = ty;
+                        drag.stride = ui_list_stride(&workout, tx, ty);
                     }
                 }
+            } else if (has_touch && !screen_off && tst.touches[0].y < UI_HEIGHT) {
+                drag_list(&drag, &actions, (int)tst.touches[0].y);
             } else if (!has_touch) {
                 touch_down = false;
             }
@@ -836,10 +875,17 @@ int main(void) {
             }
         }
 
-        // Avoid adding an entire extra frame of latency during live sampling.
+        // Rendering and framebuffer presentation consume part of the
+        // frame budget. Keep the existing short camera polling delay.
         s64 sleep_ms = FRAME_IDLE_MS;
-        if (focused && !screen_off && workout.is_running) sleep_ms = FRAME_ACTIVE_MS;
-        if (focused && !screen_off && camera.running) sleep_ms = 3;
+        if (focused && !screen_off) {
+            if (camera.running) sleep_ms = 3;
+            else if (ui.anim.busy || workout.is_running) {
+                uint64_t after_draw = milliseconds();
+                uint64_t spent = after_draw >= now_ms ? after_draw - now_ms : 0;
+                sleep_ms = spent < FRAME_ACTIVE_MS ? FRAME_ACTIVE_MS - (s64)spent : 1;
+            }
+        }
         svcSleepThread(sleep_ms * 1000000LL);
     }
 

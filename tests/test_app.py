@@ -58,6 +58,18 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertEqual(len(lines), 1, frames)
         return lines[0]
 
+    def test_animation_timing_reversal_reset_and_framebuffer_stride(self):
+        self.assertEqual(self.run_scenario("motion"), ["motion OK"])
+
+    def test_touch_targets_match_visible_controls(self):
+        self.assertEqual(self.run_scenario("targets"), ["targets OK"])
+
+    def test_swipe_scrolls_without_activating_buttons_under_finger(self):
+        frames = self.run_scenario("list-swipe")
+        screens = [f for f in frames if f.startswith("UI ")]
+        self.assertIn("scr=1", screens[0])
+        self.assertIn("scr=0", screens[-1])
+
     def test_setup_start_dings_phase_transitions_and_summary(self):
         frames = self.run_scenario("setup-start-complete")
         ui = [f for f in frames if f.startswith("UI ")]

@@ -49,6 +49,10 @@ Result appletSetAutoSleepDisabled(bool disabled) {
 
 bool appletMainLoop(void) {
     step++;
+    if (is("list-swipe")) {
+        now_ns += 40000000ULL;
+        return step < 15;
+    }
     if (is("pulse-isolation")) {
         now_ns += 100000000ULL;
         return step < 117;
@@ -197,6 +201,16 @@ static size_t emit_touch(HidTouchScreenState *states, size_t count, u32 x, u32 y
 
 size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     assert(touch_init);
+    if (is("list-swipe")) {
+        if (step == 1) return emit_touch(states, count, 850, 255);
+        if (step == 3) return emit_touch(states, count, 700, 430);
+        if (step == 4) return emit_touch(states, count, 700, 355);
+        if (step == 5) return emit_touch(states, count, 700, 190);
+        if (step == 6) return emit_touch(states, count, 700, 610);
+        if (step == 8) return emit_touch(states, count, 200, 170);
+        if (step == 9) return emit_touch(states, count, 1100, 600);
+        if (step == 12) return emit_touch(states, count, 1100, 600);
+    }
     if (is("pulse-closeup") && step == 10) return emit_touch(states, count, 460, 600);
     if ((is("pulse-success") || is("pulse-isolation")) && step == 1) return emit_touch(states, count, 880, 452);
     if (is("pulse-ride")) {
@@ -324,6 +338,13 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
     } else if (vm && vm->workout) {
         const WorkoutState *w = vm->workout;
         const WorkoutPhase *p = workout_current_phase(w);
+        if (is("list-swipe")) {
+            if (step < 12) assert(w->screen == SCREEN_EVENTS);
+            else assert(w->screen == SCREEN_SETUP);
+            if (step == 4) assert(vm->events_scroll == 1);
+            if (step == 5) assert(vm->events_scroll == 2);
+            if (step >= 6) assert(vm->events_scroll == 0);
+        }
         if (is("pulse-closeup") && (step == 9 || step == 10)) {
             assert(vm->camera->direct && vm->camera->mode == IR_IMAGE);
             assert(vm->camera->exposure == IR_NEAR);
@@ -355,9 +376,102 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
     putchar('\x1e');
 }
 
+static void test_motion(void) {
+    enum { STRIDE = UI_WIDTH + 11 };
+    u32 *pixels = calloc(STRIDE * UI_HEIGHT, sizeof(u32));
+    assert(pixels);
+    WorkoutState w;
+    workout_init(&w, 1);
+    UiViewModel vm = {.workout = &w, .setup_focus = SETUP_FOCUS_START, .now_ms = 100};
+    UiAnimator anim = {0};
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.tab.value == 0 && anim.focus[SETUP_FOCUS_START].value == 1);
+    vm.setup_focus = SETUP_FOCUS_MODE;
+    w.settings.mode = WORKOUT_MODE_INTERVALS;
+    vm.now_ms = 120;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.tab.value == 0);
+    vm.now_ms = 215;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.tab.value > 0.49f && anim.tab.value < 0.51f);
+    float partial = anim.tab.value;
+    w.settings.mode = WORKOUT_MODE_ZONE2;
+    vm.now_ms += 10;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.tab.value == partial);
+    vm.now_ms += 200;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.tab.value == 0);
+    assert(workout_start(&w, vm.now_ms));
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy);
+    vm.now_ms += 500;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.blue.value == 101);
+    workout_skip_phase(&w, vm.now_ms, 0);
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    vm.now_ms += 125;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.progress.value > 0 && anim.progress.value < anim.progress.target);
+    uint64_t remaining = w.phase_remaining_ms;
+    vm.now_ms += 1200;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.green.value == 94 && anim.progress.value == anim.progress.target);
+    assert(w.phase_remaining_ms == remaining);
+    w.screen = SCREEN_EVENTS;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    vm.events_scroll = 1;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    vm.now_ms += 90;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.scroll.value > 0 && anim.scroll.value < 1);
+    vm.now_ms = 0;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.scroll.value == 1 && !anim.busy);
+    for (int y = 0; y < UI_HEIGHT; ++y)
+        for (int x = UI_WIDTH; x < STRIDE; ++x) assert(pixels[y * STRIDE + x] == 0);
+    free(pixels);
+    puts("motion OK");
+}
+
+static void test_ui_targets(void) {
+    WorkoutState w;
+    workout_init(&w, 2);
+    UiViewModel vm = {.workout = &w};
+    unsigned row = 0;
+    assert(ui_hit_test(&vm, 590, 260, &row) == UI_HIT_STEP_PLUS && row == 0);
+    assert(ui_hit_test(&vm, 590, 282, &row) == UI_HIT_NONE);
+    assert(ui_hit_test(&vm, 590, 328, &row) == UI_HIT_STEP_PLUS && row == 3);
+    w.settings.mode = WORKOUT_MODE_INTERVALS;
+    assert(ui_hit_test(&vm, 590, 260, &row) == UI_HIT_STEP_PLUS && row == 1);
+    assert(ui_hit_test(&vm, 590, 328, &row) == UI_HIT_STEP_PLUS && row == 2);
+    w.settings.events_enabled = false;
+    assert(ui_hit_test(&vm, 800, 183, NULL) == UI_HIT_NONE);
+    assert(ui_hit_test(&vm, 800, 260, NULL) == UI_HIT_NONE);
+    assert(ui_hit_test(&vm, 800, 450, NULL) == UI_HIT_HEARTBEAT);
+    w.settings.events_enabled = true;
+    assert(workout_start(&w, 0));
+    assert(ui_hit_test(&vm, 580, 545, NULL) == UI_HIT_TRACKER_SKIP);
+    workout_skip_phase(&w, 0, 0);
+    assert(ui_hit_test(&vm, 580, 545, NULL) == UI_HIT_TRACKER_EVENT);
+    workout_open_event(&w, 1);
+    assert(ui_hit_test(&vm, 1100, 545, NULL) == UI_HIT_NONE);
+    assert(ui_hit_test(&vm, 640, 470, NULL) == UI_HIT_QUEST_PRESET_45);
+    w.screen = SCREEN_HISTORY;
+    assert(ui_list_stride(&w, 200, 350) == 0);
+    w.history.count = 12;
+    assert(ui_list_stride(&w, 200, 350) > 0 && !ui_list_stride(&w, 200, 600));
+    w.screen = SCREEN_SUMMARY;
+    w.completed_event_count = 8;
+    assert(ui_list_stride(&w, 600, 425) > 0 && !ui_list_stride(&w, 600, 585));
+    puts("targets OK");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     scenario = argv[1];
+    if (is("motion")) { test_motion(); return 0; }
+    if (is("targets")) { test_ui_targets(); return 0; }
     int rc = nxbiketracker_main();
     assert(!lbl_active && !psm_active && !fb_active);
     assert(!fake_ir_open && !fake_ir_running);
