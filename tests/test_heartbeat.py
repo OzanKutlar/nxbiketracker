@@ -19,7 +19,7 @@ class HeartbeatTests(unittest.TestCase):
         subprocess.run([
             cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", *san, "-Iinclude", "-Itests/fakes",
             "tests/heartbeat.c", "tests/fakes/irs.c", "source/ir_camera.c", "source/heartrate.c",
-            "source/calories.c", "source/workout.c", "source/storage.c", "-lm", "-o", str(cls.binary),
+            "source/calories.c", "source/workout.c", "source/activity.c", "source/storage.c", "-lm", "-o", str(cls.binary),
         ], cwd=ROOT, check=True)
 
     def test_signal(self):

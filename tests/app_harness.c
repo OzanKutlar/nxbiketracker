@@ -255,22 +255,20 @@ u64 padGetButtonsDown(const PadState *pad) {
         if (step == 8) return HidNpadButton_B;     // Back to Setup
     }
     if (is("activity-grid-and-manual-log")) {
-        if (step == 2) return HidNpadButton_X;     // List -> Month
-        if (step == 3) return HidNpadButton_X;     // Month -> GitHub
-        if (step == 4) return HidNpadButton_Y;     // Time -> Kcal
-        if (step == 5) return HidNpadButton_X;     // GitHub -> Month
-        if (step == 6) return HidNpadButton_A;     // Open Day Detail
-        if (step == 7) return HidNpadButton_Y;     // Quick log 45m / 300 kcal
-        if (step == 8) return HidNpadButton_A;     // Open Manual Entry
-        if (step == 9) return HidNpadButton_Right; // Duration 45 -> 46
-        if (step == 10) return HidNpadButton_Down; // Focus -> Calories
-        if (step == 11) return HidNpadButton_Right;// Calories 300 -> 310
-        if (step == 12) return HidNpadButton_A;    // Save manual entry
-        if (step == 13) return HidNpadButton_B;    // Close Day Detail
-        if (step == 14) return HidNpadButton_ZR;   // Open Goals
-        if (step == 15) return HidNpadButton_Right;// Time goal 45 -> 50
-        if (step == 16) return HidNpadButton_A;    // Save Goals
-        if (step == 17) return HidNpadButton_B;    // Back to Setup
+        // Home screen launches in Monthly view by default!
+        if (step == 2) return HidNpadButton_X;     // Home: Month -> GitHub
+        if (step == 3) return HidNpadButton_Y;     // Home: Time -> Kcal
+        if (step == 4) return HidNpadButton_X;     // Home: GitHub -> Month
+        if (step == 6) return HidNpadButton_Y;     // Day Detail (on Home): Quick log 45m / 300 kcal
+        if (step == 7) return HidNpadButton_A;     // Open Manual Entry
+        if (step == 8) return HidNpadButton_Right; // Duration 45 -> 46
+        if (step == 9) return HidNpadButton_Down;  // Focus -> Calories
+        if (step == 10) return HidNpadButton_Right;// Calories 300 -> 310
+        if (step == 11) return HidNpadButton_A;    // Save manual entry
+        if (step == 12) return HidNpadButton_B;    // Close Day Detail (back to Home)
+        if (step == 14) return HidNpadButton_Right;// Goals modal: Time goal 45 -> 50
+        if (step == 15) return HidNpadButton_A;    // Save Goals
+        if (step == 17) return HidNpadButton_B;    // Recent Rides -> Back to Home
     }
     return 0;
 }
@@ -291,7 +289,7 @@ static size_t emit_touch(HidTouchScreenState *states, size_t count, u32 x, u32 y
 size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     assert(touch_init);
     if (is("list-swipe")) {
-        if (step == 1) return emit_touch(states, count, 850, 255);
+        if (step == 1) return emit_touch(states, count, 470, 410);
         if (step == 3) return emit_touch(states, count, 700, 430);
         if (step == 4) return emit_touch(states, count, 700, 355);
         if (step == 5) return emit_touch(states, count, 700, 190);
@@ -301,40 +299,42 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
         if (step == 12) return emit_touch(states, count, 1100, 600);
     }
     if (is("pulse-touch") && step == 10) return emit_touch(states, count, 460, 600);
-    if ((is("pulse-success") || is("pulse-isolation")) && step == 1) return emit_touch(states, count, 880, 452);
+    if ((is("pulse-success") || is("pulse-isolation")) && step == 1) return emit_touch(states, count, 300, 452);
     if (is("pulse-ride")) {
-        if (step == 1) return emit_touch(states, count, 880, 452);
+        if (step == 1) return emit_touch(states, count, 300, 452);
         if (step == 3) return emit_touch(states, count, 590, 186);
         if (step == 5) return emit_touch(states, count, 1100, 600);
     }
     if (is("touch-screenoff-and-stop-pulse")) {
-        if (step == 1) return emit_touch(states, count, 880, 452); // Open Heartbeat
+        if (step == 1) return emit_touch(states, count, 300, 452); // Open Heartbeat
         if (step == 3) return emit_touch(states, count, 800, 600); // Tap Stop test
         if (step == 6) return emit_touch(states, count, 80, 35);   // Tap Screen Off pill
     }
     if (is("debounced-setup-save")) {
-        if (step == 2 || step == 4) return emit_touch(states, count, 590, 240); // Tap main_min +
+        if (step == 2 || step == 4) return emit_touch(states, count, 540, 190); // Tap main_min +
     }
     if (is("volume-preview-and-scaling")) {
         if (step == 2 || step == 4 || step == 6 || step == 8)
-            return emit_touch(states, count, 1140, 320); // Tap volume pill: High->Off->Low->Med->High
+            return emit_touch(states, count, 185, 452); // Tap Sound right half: High->Off->Low->Med->High
     }
     if (is("activity-grid-and-manual-log")) {
-        if (step == 1) return emit_touch(states, count, 800, 390);  // Open Activity & Rides
+        if (step == 5) return emit_touch(states, count, 900, 586);  // Tap Day Details right on Home Screen
+        if (step == 13) return emit_touch(states, count, 1165, 146);// Tap Goals right on Home Screen
+        if (step == 16) return emit_touch(states, count, 1100, 586);// Tap Recent Rides right on Home Screen
     }
     if (is("swkbd-edit-and-list-paging")) {
-        if (step == 1) return emit_touch(states, count, 850, 255);  // Open Events
+        if (step == 1) return emit_touch(states, count, 470, 410);  // Open Events
         if (step == 3) return emit_touch(states, count, 1080, 170); // Tap Edit on row 0
         if (step == 5) return emit_touch(states, count, 1160, 170); // Tap Del on row 0 (9 -> 8)
     }
     if (is("touch-hold-repeat-and-mode-memory")) {
-        if (step >= 2 && step <= 6) return emit_touch(states, count, 590, 240); // Hold main_min + (600ms -> repeats)
-        if (step == 8) return emit_touch(states, count, 420, 110);  // Tap Intervals tab (switches to 30m)
-        if (step == 10) return emit_touch(states, count, 120, 110); // Tap Zone 2 tab (restores remembered duration)
+        if (step >= 2 && step <= 6) return emit_touch(states, count, 540, 190); // Hold main_min + (600ms -> repeats)
+        if (step == 8) return emit_touch(states, count, 420, 85);   // Tap Intervals tab (switches to 30m)
+        if (step == 10) return emit_touch(states, count, 150, 85);  // Tap Zone 2 tab (restores remembered duration)
     }
     if (is("touch-setup-and-tracker")) {
-        if (step == 2) return emit_touch(states, count, 420, 110);  // Tap Intervals tab
-        if (step == 4) return emit_touch(states, count, 100, 165);  // Tap 30m preset
+        if (step == 2) return emit_touch(states, count, 420, 85);   // Tap Intervals tab
+        if (step == 4) return emit_touch(states, count, 100, 132);  // Tap 30m preset
         if (step == 6) return emit_touch(states, count, 300, 595);  // Tap START RIDE
         if (step == 8) return emit_touch(states, count, 160, 540);  // Tap PAUSE
         if (step == 10) return emit_touch(states, count, 860, 540); // Tap SOUND mute
@@ -652,13 +652,13 @@ static void test_motion(void) {
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(anim.pulse.value == 0.0f);
 
-    // Verify Month <-> GitHub contribution grid morph animation timing
-    w.screen = SCREEN_HISTORY;
-    vm.history_view = HIST_VIEW_MONTH;
+    // Verify Month (default) <-> GitHub contribution grid morph animation directly on Home Screen
+    w.screen = SCREEN_SETUP;
+    vm.home_github_mode = false;
     vm.now_ms = 2000;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(!anim.busy && anim.grid_morph.value == 0.0f);
-    vm.history_view = HIST_VIEW_GITHUB;
+    vm.home_github_mode = true;
     vm.now_ms = 2016;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(anim.busy && anim.grid_morph.target == 1.0f);
@@ -668,7 +668,7 @@ static void test_motion(void) {
     vm.now_ms = 2600;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(!anim.busy && anim.grid_morph.value == 1.0f);
-    vm.history_view = HIST_VIEW_LIST;
+    vm.home_github_mode = false;
 
     // Render Heartbeat screen with populated waveform to exercise single-pass AA trace
     cam.running = true;
@@ -686,19 +686,27 @@ static void test_ui_targets(void) {
     workout_init(&w, 2);
     UiViewModel vm = {.workout = &w};
     unsigned row = 0;
-    assert(ui_hit_test(&vm, 590, 260, &row) == UI_HIT_STEP_PLUS && row == 0);
-    assert(ui_hit_test(&vm, 590, 282, &row) == UI_HIT_NONE);
-    assert(ui_hit_test(&vm, 590, 328, &row) == UI_HIT_STEP_PLUS && row == 3);
+    assert(ui_hit_test(&vm, 540, 190, &row) == UI_HIT_STEP_PLUS && row == 0);
+    assert(ui_hit_test(&vm, 540, 225, &row) == UI_HIT_NONE);
+    assert(ui_hit_test(&vm, 540, 265, &row) == UI_HIT_STEP_PLUS && row == 3);
     w.settings.mode = WORKOUT_MODE_INTERVALS;
-    assert(ui_hit_test(&vm, 590, 260, &row) == UI_HIT_STEP_PLUS && row == 1);
-    assert(ui_hit_test(&vm, 590, 328, &row) == UI_HIT_STEP_PLUS && row == 2);
+    assert(ui_hit_test(&vm, 540, 220, &row) == UI_HIT_STEP_PLUS && row == 1);
+    assert(ui_hit_test(&vm, 540, 265, &row) == UI_HIT_STEP_PLUS && row == 2);
     w.settings.events_enabled = false;
-    assert(ui_hit_test(&vm, 800, 183, NULL) == UI_HIT_NONE);
-    assert(ui_hit_test(&vm, 800, 260, NULL) == UI_HIT_NONE);
-    assert(ui_hit_test(&vm, 750, 320, NULL) == UI_HIT_TOGGLE_SOUND);
-    assert(ui_hit_test(&vm, 1140, 320, NULL) == UI_HIT_CYCLE_SOUND_VOL);
-    assert(ui_hit_test(&vm, 800, 450, NULL) == UI_HIT_HEARTBEAT);
-    assert(ui_hit_test(&vm, 800, 520, NULL) == UI_HIT_TOGGLE_HAPTICS);
+    assert(ui_hit_test(&vm, 300, 410, NULL) == UI_HIT_NONE);
+    assert(ui_hit_test(&vm, 470, 410, NULL) == UI_HIT_NONE);
+    assert(ui_hit_test(&vm, 90, 452, NULL) == UI_HIT_TOGGLE_SOUND);
+    assert(ui_hit_test(&vm, 185, 452, NULL) == UI_HIT_CYCLE_SOUND_VOL);
+    assert(ui_hit_test(&vm, 300, 452, NULL) == UI_HIT_HEARTBEAT);
+    assert(ui_hit_test(&vm, 470, 452, NULL) == UI_HIT_TOGGLE_HAPTICS);
+    // Live Home Screen activity grid controls (Monthly default)
+    vm.activity_year = 2025; vm.activity_month = 10;
+    assert(ui_hit_test(&vm, 995, 92, NULL) == UI_HIT_HIST_TAB_GITHUB);
+    assert(ui_hit_test(&vm, 1175, 92, NULL) == UI_HIT_ACT_METRIC_KCAL);
+    assert(ui_hit_test(&vm, 880, 235, &row) == UI_HIT_ACT_CELL);
+    assert(ui_hit_test(&vm, 700, 586, NULL) == UI_HIT_ACT_LOG_ENTRY);
+    assert(ui_hit_test(&vm, 900, 586, NULL) == UI_HIT_ACT_DAY_DETAILS);
+    assert(ui_hit_test(&vm, 1100, 586, NULL) == UI_HIT_OPEN_HISTORY);
     w.settings.events_enabled = true;
     assert(workout_start(&w, 0));
     assert(ui_hit_test(&vm, 80, 35, NULL) == UI_HIT_TRACKER_SCREEN_OFF);

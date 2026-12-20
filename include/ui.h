@@ -25,7 +25,8 @@ typedef enum {
     SETUP_FOCUS_HISTORY_VIEW = 12,
     SETUP_FOCUS_HEARTBEAT = 13,
     SETUP_FOCUS_HAPTICS = 14,
-    SETUP_FOCUS_COUNT = 15,
+    SETUP_FOCUS_ACTIVITY_GRID = 15,
+    SETUP_FOCUS_COUNT = 16,
 } SetupFocusItem;
 
 typedef enum {
@@ -140,6 +141,7 @@ typedef struct {
     unsigned events_scroll;
     unsigned history_scroll;
     unsigned summary_scroll;
+    bool home_github_mode;
     HistoryViewMode history_view;
     ActivityMetric activity_metric;
     uint16_t activity_year;

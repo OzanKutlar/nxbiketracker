@@ -53,12 +53,14 @@ typedef struct {
     ListDrag drag;
     unsigned setup_focus, profile_focus;
     unsigned events_scroll, history_scroll, summary_scroll;
+    bool home_github_mode;
     HistoryViewMode history_view;
     ActivityMetric activity_metric;
     uint16_t activity_year;
     uint8_t activity_month;
     ActivityDate selected_date;
     HistoryModal hist_modal;
+    HistoryModal modal_return;
     unsigned day_detail_scroll;
     unsigned modal_focus;
     uint32_t edit_entry_id;
@@ -227,6 +229,7 @@ static UiViewModel make_view_model(const App *app, uint64_t now_ms, uint64_t epo
         .events_scroll = app->events_scroll,
         .history_scroll = app->history_scroll,
         .summary_scroll = app->summary_scroll,
+        .home_github_mode = app->home_github_mode,
         .history_view = app->history_view,
         .activity_metric = app->activity_metric,
         .activity_year = app->activity_year,
@@ -278,6 +281,7 @@ static void open_day_detail_modal(App *app, ActivityDate date) {
 
 static void open_manual_entry_modal(App *app, ActivityDate initial_date, uint32_t edit_id, uint64_t epoch_sec) {
     ActivityDate today = activity_date_from_epoch(epoch_sec);
+    app->modal_return = (app->hist_modal == HIST_MODAL_DAY_DETAIL) ? HIST_MODAL_DAY_DETAIL : HIST_MODAL_NONE;
     app->modal_focus = MANUAL_ROW_DURATION;
     app->modal_error[0] = '\0';
     app->edit_entry_id = edit_id;
@@ -400,7 +404,8 @@ static void quick_log_selected_day(App *app, uint64_t now_ms, uint64_t epoch_sec
 static void move_selected_day(App *app, int32_t delta_days) {
     ActivityDate next = activity_date_add_days(app->selected_date, delta_days);
     app->selected_date = next;
-    if (app->history_view == HIST_VIEW_MONTH) {
+    bool is_month = (app->workout.screen == SCREEN_SETUP) ? !app->home_github_mode : (app->history_view == HIST_VIEW_MONTH);
+    if (is_month) {
         app->activity_year = next.year;
         app->activity_month = next.month;
     } else {
@@ -586,6 +591,9 @@ static bool handle_setup_adjust(App *app, int delta, uint64_t now_ms) {
         s->haptics_enabled = !s->haptics_enabled;
         if (s->haptics_enabled) haptics_play(WORKOUT_CUE_SOFT_TICK, now_ms);
         changed = true;
+    } else if (f == SETUP_FOCUS_ACTIVITY_GRID) {
+        move_selected_day(app, dir * (app->home_github_mode ? 7 : 1));
+        return true;
     }
     if (changed) app_mark_settings_dirty(app, now_ms);
     return changed;
@@ -688,11 +696,13 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
         app->hist_modal = HIST_MODAL_NONE;
         return true;
     case UI_HIT_HIST_TAB_MONTH:
-        app->history_view = HIST_VIEW_MONTH;
+        if (w->screen == SCREEN_SETUP) app->home_github_mode = false;
+        else app->history_view = HIST_VIEW_MONTH;
         app->hist_modal = HIST_MODAL_NONE;
         return true;
     case UI_HIT_HIST_TAB_GITHUB:
-        app->history_view = HIST_VIEW_GITHUB;
+        if (w->screen == SCREEN_SETUP) app->home_github_mode = true;
+        else app->history_view = HIST_VIEW_GITHUB;
         app->hist_modal = HIST_MODAL_NONE;
         return true;
     case UI_HIT_ACT_PREV_MONTH:
@@ -732,7 +742,8 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
         open_goals_modal(app);
         return true;
     case UI_HIT_ACT_TOGGLE_GRID:
-        app->history_view = (app->history_view == HIST_VIEW_GITHUB) ? HIST_VIEW_MONTH : HIST_VIEW_GITHUB;
+        if (w->screen == SCREEN_SETUP) app->home_github_mode = !app->home_github_mode;
+        else app->history_view = (app->history_view == HIST_VIEW_GITHUB) ? HIST_VIEW_MONTH : HIST_VIEW_GITHUB;
         return true;
     case UI_HIT_DAY_ADD:
         open_manual_entry_modal(app, app->selected_date, 0u, epoch_sec);
@@ -775,7 +786,7 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
         return true;
     case UI_HIT_MANUAL_CANCEL:
         app->modal_error[0] = '\0';
-        app->hist_modal = (app->history_view == HIST_VIEW_LIST) ? HIST_MODAL_NONE : HIST_MODAL_DAY_DETAIL;
+        app->hist_modal = app->modal_return;
         return true;
     case UI_HIT_GOALS_MINUS:
         adjust_goals_field(app, arg, -1);
@@ -941,94 +952,7 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
         app->screen_off = false;
         return true;
     }
-    if (w->screen == SCREEN_SETUP) {
-        if (down & HidNpadButton_AnyUp) {
-            app->setup_focus = step_setup_focus(w, app->setup_focus, -1);
-            return true;
-        }
-        if (down & HidNpadButton_AnyDown) {
-            app->setup_focus = step_setup_focus(w, app->setup_focus, 1);
-            return true;
-        }
-        if (down & (HidNpadButton_L | HidNpadButton_R)) {
-            workout_set_mode(&w->settings,
-                             w->settings.mode == WORKOUT_MODE_ZONE2
-                                 ? WORKOUT_MODE_INTERVALS
-                                 : WORKOUT_MODE_ZONE2);
-            if (!setup_focus_enabled(w, app->setup_focus)) app->setup_focus = SETUP_FOCUS_MODE;
-            app_mark_settings_dirty(app, now_ms);
-            return true;
-        }
-        if (down & HidNpadButton_ZR) {
-            start_ride_action(app, now_ms);
-            return true;
-        }
-        if (down & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight)) {
-            int dir = (down & HidNpadButton_AnyRight) ? 1 : -1;
-            bool ch = handle_setup_adjust(app, dir, now_ms);
-            if (app->setup_focus >= SETUP_FOCUS_MAIN_MIN && app->setup_focus <= SETUP_FOCUS_COOLDOWN) {
-                app->repeat_dir = dir;
-                app->repeat_count = 0;
-                app->repeat_at_ms = now_ms + REPEAT_DELAY_MS;
-            }
-            return ch;
-        }
-        if (down & HidNpadButton_A) {
-            if (app->setup_focus == SETUP_FOCUS_START) { start_ride_action(app, now_ms); return true; }
-            if (app->setup_focus == SETUP_FOCUS_EVENTS_VIEW) { app->events_scroll = 0; w->screen = SCREEN_EVENTS; return true; }
-            if (app->setup_focus == SETUP_FOCUS_HEARTBEAT) { open_heartbeat(app); return true; }
-            if (app->setup_focus == SETUP_FOCUS_HISTORY_VIEW) {
-                open_history_screen(app, epoch_sec);
-                return true;
-            }
-            if (app->setup_focus == SETUP_FOCUS_SOUND)
-                return app_handle_touch_hit(app, UI_HIT_TOGGLE_SOUND, 0, now_ms, epoch_sec);
-            return handle_setup_adjust(app, 1, now_ms);
-        }
-        return false;
-    }
-    if (w->screen == SCREEN_HEARTBEAT) {
-        if (down & HidNpadButton_B) return app_handle_touch_hit(app, UI_HIT_SUBVIEW_BACK, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_TEST_PULSE, 0, now_ms, epoch_sec);
-        if ((down & HidNpadButton_X) && app->camera.running)
-            return app_handle_touch_hit(app, UI_HIT_STOP_PULSE, 0, now_ms, epoch_sec);
-        unsigned row = app->profile_focus;
-        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
-            app->repeat_dir = 0;
-            app->repeat_count = 0;
-            app->profile_focus = (row + ((down & HidNpadButton_AnyUp) ? PROFILE_ROWS - 1 : 1)) % PROFILE_ROWS;
-            return true;
-        }
-        if (down & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight)) {
-            int dir = (down & HidNpadButton_AnyRight) ? 1 : -1;
-            adjust_profile(app, row, dir);
-            if (row >= PROFILE_AGE) {
-                app->repeat_dir = dir;
-                app->repeat_count = 0;
-                app->repeat_at_ms = now_ms + REPEAT_DELAY_MS;
-            }
-            return true;
-        }
-        return false;
-    }
-    if (w->screen == SCREEN_EVENTS) {
-        if (down & HidNpadButton_B) { w->screen = SCREEN_SETUP; return true; }
-        if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_EVENTS_ADD, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_ZR) return app_handle_touch_hit(app, UI_HIT_EVENTS_EDIT, app->events_scroll, now_ms, epoch_sec);
-        if (down & HidNpadButton_Minus) return app_handle_touch_hit(app, UI_HIT_EVENTS_DELETE, app->events_scroll, now_ms, epoch_sec);
-        if (down & HidNpadButton_Y) return app_handle_touch_hit(app, UI_HIT_EVENTS_RELOAD, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_X) return app_handle_touch_hit(app, UI_HIT_EVENTS_RESET, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_L) return scroll_list_by(app, -(int)UI_LIST_ROWS);
-        if (down & HidNpadButton_R) return scroll_list_by(app, (int)UI_LIST_ROWS);
-        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
-            int dir = (down & HidNpadButton_AnyDown) ? 1 : -1;
-            app->scroll_repeat_dir = dir;
-            app->scroll_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
-            return scroll_list_by(app, dir);
-        }
-        return false;
-    }
-    if (w->screen == SCREEN_HISTORY) {
+    if ((w->screen == SCREEN_SETUP || w->screen == SCREEN_HISTORY) && app->hist_modal != HIST_MODAL_NONE) {
         if (app->hist_modal == HIST_MODAL_DAY_DETAIL) {
             if (down & HidNpadButton_B) return app_handle_touch_hit(app, UI_HIT_DAY_CLOSE, 0, now_ms, epoch_sec);
             if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_DAY_ADD, 0, now_ms, epoch_sec);
@@ -1084,6 +1008,105 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
             }
             return false;
         }
+    }
+    if (w->screen == SCREEN_SETUP) {
+        if (down & HidNpadButton_X) return app_handle_touch_hit(app, UI_HIT_ACT_TOGGLE_GRID, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_Y) {
+            app->activity_metric = (app->activity_metric == ACT_METRIC_TIME) ? ACT_METRIC_KCAL : ACT_METRIC_TIME;
+            return true;
+        }
+        if (down & HidNpadButton_ZL) return app_handle_touch_hit(app, UI_HIT_ACT_LOG_ENTRY, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_AnyUp) {
+            app->setup_focus = step_setup_focus(w, app->setup_focus, -1);
+            return true;
+        }
+        if (down & HidNpadButton_AnyDown) {
+            app->setup_focus = step_setup_focus(w, app->setup_focus, 1);
+            return true;
+        }
+        if (down & (HidNpadButton_L | HidNpadButton_R)) {
+            workout_set_mode(&w->settings,
+                             w->settings.mode == WORKOUT_MODE_ZONE2
+                                 ? WORKOUT_MODE_INTERVALS
+                                 : WORKOUT_MODE_ZONE2);
+            if (!setup_focus_enabled(w, app->setup_focus)) app->setup_focus = SETUP_FOCUS_MODE;
+            app_mark_settings_dirty(app, now_ms);
+            return true;
+        }
+        if (down & HidNpadButton_ZR) {
+            start_ride_action(app, now_ms);
+            return true;
+        }
+        if (down & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight)) {
+            int dir = (down & HidNpadButton_AnyRight) ? 1 : -1;
+            bool ch = handle_setup_adjust(app, dir, now_ms);
+            if (app->setup_focus >= SETUP_FOCUS_MAIN_MIN && app->setup_focus <= SETUP_FOCUS_COOLDOWN) {
+                app->repeat_dir = dir;
+                app->repeat_count = 0;
+                app->repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+            }
+            return ch;
+        }
+        if (down & HidNpadButton_A) {
+            if (app->setup_focus == SETUP_FOCUS_START) { start_ride_action(app, now_ms); return true; }
+            if (app->setup_focus == SETUP_FOCUS_EVENTS_VIEW) { app->events_scroll = 0; w->screen = SCREEN_EVENTS; return true; }
+            if (app->setup_focus == SETUP_FOCUS_HEARTBEAT) { open_heartbeat(app); return true; }
+            if (app->setup_focus == SETUP_FOCUS_HISTORY_VIEW) {
+                open_history_screen(app, epoch_sec);
+                return true;
+            }
+            if (app->setup_focus == SETUP_FOCUS_ACTIVITY_GRID) {
+                open_day_detail_modal(app, app->selected_date);
+                return true;
+            }
+            if (app->setup_focus == SETUP_FOCUS_SOUND)
+                return app_handle_touch_hit(app, UI_HIT_TOGGLE_SOUND, 0, now_ms, epoch_sec);
+            return handle_setup_adjust(app, 1, now_ms);
+        }
+        return false;
+    }
+    if (w->screen == SCREEN_HEARTBEAT) {
+        if (down & HidNpadButton_B) return app_handle_touch_hit(app, UI_HIT_SUBVIEW_BACK, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_TEST_PULSE, 0, now_ms, epoch_sec);
+        if ((down & HidNpadButton_X) && app->camera.running)
+            return app_handle_touch_hit(app, UI_HIT_STOP_PULSE, 0, now_ms, epoch_sec);
+        unsigned row = app->profile_focus;
+        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
+            app->repeat_dir = 0;
+            app->repeat_count = 0;
+            app->profile_focus = (row + ((down & HidNpadButton_AnyUp) ? PROFILE_ROWS - 1 : 1)) % PROFILE_ROWS;
+            return true;
+        }
+        if (down & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight)) {
+            int dir = (down & HidNpadButton_AnyRight) ? 1 : -1;
+            adjust_profile(app, row, dir);
+            if (row >= PROFILE_AGE) {
+                app->repeat_dir = dir;
+                app->repeat_count = 0;
+                app->repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+            }
+            return true;
+        }
+        return false;
+    }
+    if (w->screen == SCREEN_EVENTS) {
+        if (down & HidNpadButton_B) { w->screen = SCREEN_SETUP; return true; }
+        if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_EVENTS_ADD, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_ZR) return app_handle_touch_hit(app, UI_HIT_EVENTS_EDIT, app->events_scroll, now_ms, epoch_sec);
+        if (down & HidNpadButton_Minus) return app_handle_touch_hit(app, UI_HIT_EVENTS_DELETE, app->events_scroll, now_ms, epoch_sec);
+        if (down & HidNpadButton_Y) return app_handle_touch_hit(app, UI_HIT_EVENTS_RELOAD, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_X) return app_handle_touch_hit(app, UI_HIT_EVENTS_RESET, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_L) return scroll_list_by(app, -(int)UI_LIST_ROWS);
+        if (down & HidNpadButton_R) return scroll_list_by(app, (int)UI_LIST_ROWS);
+        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
+            int dir = (down & HidNpadButton_AnyDown) ? 1 : -1;
+            app->scroll_repeat_dir = dir;
+            app->scroll_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+            return scroll_list_by(app, dir);
+        }
+        return false;
+    }
+    if (w->screen == SCREEN_HISTORY) {
         if (down & HidNpadButton_B) {
             w->clear_history_pending = false;
             w->screen = SCREEN_SETUP;
@@ -1203,9 +1226,10 @@ static void app_poll_repeats(App *app, const PadState *pad, uint64_t now_ms, uin
         bool profile = w->screen == SCREEN_HEARTBEAT && app->profile_focus >= PROFILE_AGE;
         bool setup = w->screen == SCREEN_SETUP && app->setup_focus >= SETUP_FOCUS_MAIN_MIN &&
                      app->setup_focus <= SETUP_FOCUS_COOLDOWN;
-        bool manual = w->screen == SCREEN_HISTORY && app->hist_modal == HIST_MODAL_MANUAL_ENTRY &&
+        bool modal_screen = w->screen == SCREEN_SETUP || w->screen == SCREEN_HISTORY;
+        bool manual = modal_screen && app->hist_modal == HIST_MODAL_MANUAL_ENTRY &&
                       app->modal_focus != MANUAL_ROW_MODE;
-        bool goals = w->screen == SCREEN_HISTORY && app->hist_modal == HIST_MODAL_GOALS;
+        bool goals = modal_screen && app->hist_modal == HIST_MODAL_GOALS;
         u64 held = (focused && !app->screen_off && (profile || setup || manual || goals)) ? padGetButtons(pad) : 0;
         bool still = (app->repeat_dir > 0 && (held & HidNpadButton_AnyRight)) ||
                      (app->repeat_dir < 0 && (held & HidNpadButton_AnyLeft));

@@ -99,6 +99,16 @@ int main(int argc, char **argv) {
     };
 
     snap(fb, dir, "01_setup_zone2", &vm);
+    vm.home_github_mode = true;
+    vm.activity_metric = ACT_METRIC_KCAL;
+    snap(fb, dir, "01b_home_github", &vm);
+    vm.home_github_mode = false;
+    vm.activity_metric = ACT_METRIC_TIME;
+    vm.hist_modal = HIST_MODAL_DAY_DETAIL;
+    snap(fb, dir, "01c_home_day_detail", &vm);
+    vm.hist_modal = HIST_MODAL_MANUAL_ENTRY;
+    snap(fb, dir, "01d_home_manual_entry", &vm);
+    vm.hist_modal = HIST_MODAL_NONE;
     workout_set_mode(&w.settings, WORKOUT_MODE_INTERVALS);
     snap(fb, dir, "02_setup_intervals", &vm);
     workout_set_mode(&w.settings, WORKOUT_MODE_ZONE2);
