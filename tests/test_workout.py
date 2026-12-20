@@ -174,6 +174,22 @@ int main(void) {
     assert(strstr(prev, "3 sets") != NULL);
     assert(strstr(prev, "rounded to full sets") != NULL);
 
+    WorkoutPreview wp;
+    workout_compute_preview(&w.settings, &wp);
+    assert(wp.sets == 3 && wp.rounded && !wp.capped);
+    assert(strstr(wp.headline, "(rounded)") != NULL);
+
+    // 100-set cap is labeled separately from rounding
+    WorkoutSettings capped_s = w.settings;
+    capped_s.main_min = 360;
+    capped_s.slow_half_min = 1;
+    capped_s.fast_half_min = 1;
+    workout_compute_preview(&capped_s, &wp);
+    assert(wp.sets == WORKOUT_MAX_SETS && wp.capped && !wp.rounded);
+    assert(strstr(wp.headline, "(max 100)") != NULL);
+    workout_format_preview(&capped_s, prev, sizeof(prev));
+    assert(strstr(prev, "capped at 100 sets") != NULL);
+
     WorkoutPhase phases[WORKOUT_MAX_PHASES];
     uint16_t pcount = 0, sets = 0;
     uint64_t total_ms = 0;
@@ -289,6 +305,7 @@ int main(void) {
     s.events_enabled = false;
     s.event_freq = EVENT_FREQ_FREQUENT;
     s.sound_enabled = false;
+    s.sound_volume = SOUND_VOL_LOW;
 
     uint8_t sbuf[STORAGE_SETTINGS_BUF_SIZE];
     size_t ssz = 0;
@@ -296,10 +313,18 @@ int main(void) {
     assert(storage_settings_deserialize(&out_s, sbuf, ssz));
     assert(out_s.mode == s.mode && out_s.main_min == 60 && out_s.slow_half_min == 5);
     assert(out_s.fast_half_min == 7 && out_s.warmup_half_min == 6 && out_s.cooldown_half_min == 8);
-    assert(!out_s.events_enabled && out_s.event_freq == EVENT_FREQ_FREQUENT && !out_s.sound_enabled);
+    assert(!out_s.events_enabled && out_s.event_freq == EVENT_FREQ_FREQUENT);
+    assert(!out_s.sound_enabled && out_s.sound_volume == SOUND_VOL_LOW);
+
+    // Old settings without sound_volume default cleanly to High
+    const char *legacy_s = "version=1\nsound_enabled=1\n";
+    assert(storage_settings_deserialize(&out_s, (const uint8_t *)legacy_s, strlen(legacy_s)));
+    assert(out_s.sound_enabled && out_s.sound_volume == SOUND_VOL_HIGH);
 
     const char *bad_s = "version=1\nmain_min=999\n";
     assert(!storage_settings_deserialize(&out_s, (const uint8_t *)bad_s, strlen(bad_s)));
+    const char *bad_vol = "version=1\nsound_volume=9\n";
+    assert(!storage_settings_deserialize(&out_s, (const uint8_t *)bad_vol, strlen(bad_vol)));
 
     // UTF-8 em-dash and en-dash normalization in events.txt
     const char *utf8_ev = "Plank \xE2\x80\x94 30\xE2\x80\x93" "45 sec\n\n  Pushups  \n";
@@ -419,6 +444,27 @@ int main(void) {
         }
         assert(lit > 0);
     }
+
+    // Exercise generational dual-bank cache eviction (>400 unique entries) without corrupting hot glyphs
+    const int sizes[] = {16, 18, 20, 22, 26, 30, 36, 44};
+    for (int si = 0; si < 8; si++) {
+        for (int ch = 48; ch <= 110; ch++) {
+            one[0] = (char)ch;
+            ui_font_draw(&dst, 8, 4, one, sizes[si], (UiFontWeight)(si % 3), (UiRgb){255, 255, 255}, 255, 0, false);
+        }
+    }
+    for (int i = 0; i < 320 * 180; i++) fb[i] = 0xFF000000u;
+    ui_font_draw(&dst, 8, 8, "05:00", 44, UI_FONT_BOLD, (UiRgb){255, 255, 255}, 255, 0, true);
+    unsigned after_flip = 0;
+    for (int i = 0; i < 320 * 180; i++) if ((fb[i] & 0xFFu) > 0u) after_flip++;
+    assert(after_flip > 150);
+
+    // Wrapped ellipsis must respect max_w strictly
+    for (int i = 0; i < 320 * 180; i++) fb[i] = 0xFF000000u;
+    const char *long_str = "VeryLongUnbrokenExerciseDescriptionThatMustBeClippedWithEllipsisInsideMaxWidthBoundsWithoutOverflowingTheRightEdgeOfTheContainer";
+    ui_font_draw_wrapped(&dst, 10, 10, 140, 2, 24, long_str, 18, UI_FONT_REGULAR, (UiRgb){255, 255, 255}, 255, false);
+    for (int y = 0; y < 180; y++)
+        for (int x = 158; x < 320; x++) assert((fb[y * 320 + x] & 0xFFu) == 0u);
     return 0;
 }
 """,

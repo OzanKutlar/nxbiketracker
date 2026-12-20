@@ -26,6 +26,7 @@ enum { MAX_AUDIO_QUEUE = 8, MAX_CUE_LOG = 32 };
 static AudioOutBuffer *audio_queue[MAX_AUDIO_QUEUE];
 static unsigned audio_queued, cue_count;
 static char cue_log[MAX_CUE_LOG + 1];
+static int cue_peaks[MAX_CUE_LOG];
 
 static bool is(const char *name) { return strcmp(scenario, name) == 0; }
 
@@ -120,8 +121,22 @@ bool appletMainLoop(void) {
         return step < 8;
     }
     if (is("debounced-setup-save")) {
+        if (step == 7) {
+            FILE *f = fopen("test_data/settings.ini", "rb");
+            assert(f != NULL);
+            char buf[256] = {0};
+            size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            assert(n > 0 && strstr(buf, "main_min=47") != NULL);
+            assert(frames < 6);
+            return false;
+        }
         now_ns += (step == 6) ? 600000000ULL : 100000000ULL;
-        return step < 7;
+        return true;
+    }
+    if (is("volume-preview-and-scaling")) {
+        now_ns += 100000000ULL;
+        return step < 10;
     }
     now_ns += 250000000ULL;
     return step < 8;
@@ -254,6 +269,10 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     if (is("debounced-setup-save")) {
         if (step == 2 || step == 4) return emit_touch(states, count, 590, 240); // Tap main_min +
     }
+    if (is("volume-preview-and-scaling")) {
+        if (step == 2 || step == 4 || step == 6 || step == 8)
+            return emit_touch(states, count, 1140, 320); // Tap volume pill: High->Off->Low->Med->High
+    }
     if (is("touch-setup-and-tracker")) {
         if (step == 2) return emit_touch(states, count, 420, 110);  // Tap Intervals tab
         if (step == 4) return emit_touch(states, count, 100, 165);  // Tap 30m preset
@@ -347,26 +366,26 @@ Result audoutAppendAudioOutBuffer(AudioOutBuffer *buffer) {
     unsigned ch = audoutGetChannelCount();
     unsigned frames_n = (unsigned)(buffer->data_size / (ch * sizeof(int16_t)));
     assert(buffer->data_size == (u64)frames_n * ch * sizeof(int16_t));
-    if (ch > 2u) {
-        const int16_t *pcm = (const int16_t *)buffer->buffer;
-        int peak = 0;
-        for (unsigned f = 0; f < frames_n; f++) {
-            int16_t fl = pcm[f * ch];
-            int16_t fr = pcm[f * ch + 1];
-            assert(fl == fr);
-            int mag = fl < 0 ? -(int)fl : (int)fl;
-            if (mag > peak) peak = mag;
-            for (unsigned c = 2u; c < ch; c++) assert(pcm[f * ch + c] == 0);
-        }
-        assert(peak >= 10000);
+    const int16_t *pcm = (const int16_t *)buffer->buffer;
+    int peak = 0;
+    for (unsigned f = 0; f < frames_n; f++) {
+        int16_t fl = pcm[f * ch];
+        if (ch >= 2u) assert(fl == pcm[f * ch + 1]);
+        int mag = fl < 0 ? -(int)fl : (int)fl;
+        if (mag > peak) peak = mag;
+        for (unsigned c = 2u; c < ch; c++) assert(pcm[f * ch + c] == 0);
     }
+    if (ch > 2u) assert(peak >= 10000);
     char tag = '?';
     if (frames_n == 48000u * 350u / 1000u) tag = 'D';      // Ding
     else if (frames_n == 48000u * 160u / 1000u) tag = 'T'; // Soft tick
     else if (frames_n == 48000u * 740u / 1000u) tag = 'P'; // Phase change
     else if (frames_n == 48000u * 880u / 1000u) tag = 'E'; // Event chime
     else if (frames_n == 48000u * 920u / 1000u) tag = 'C'; // Complete
-    if (cue_count < MAX_CUE_LOG) cue_log[cue_count] = tag;
+    if (cue_count < MAX_CUE_LOG) {
+        cue_log[cue_count] = tag;
+        cue_peaks[cue_count] = peak;
+    }
     cue_count++;
     audio_queue[audio_queued++] = buffer;
     return 0;
@@ -412,19 +431,9 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
             if (step == 7) assert(w->is_paused && w->total_active_ms == 6500ULL);
             if (step == 9) assert(w->screen == SCREEN_TRACKER && w->is_running);
         }
-        if (is("debounced-setup-save")) {
-            if (step == 4) {
-                FILE *f = fopen("test_data/settings.ini", "rb");
-                assert(f == NULL);
-            }
-            if (step == 6) {
-                FILE *f = fopen("test_data/settings.ini", "rb");
-                assert(f != NULL);
-                char buf[256] = {0};
-                size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-                fclose(f);
-                assert(n > 0 && strstr(buf, "main_min=47") != NULL);
-            }
+        if (is("debounced-setup-save") && step == 4) {
+            FILE *f = fopen("test_data/settings.ini", "rb");
+            assert(f == NULL);
         }
         printf("UI scr=%d mode=%d main=%u run=%d pause=%d evt=%d endc=%d snd=%d ph=%u/%u ptype=%d act=%llu prem=%llu qdone=%u qtmr=%u hist=%u nat=%d starts=%u ir=%d checks=%u hash=%08x\n",
                (int)w->screen, (int)w->settings.mode, (unsigned)w->settings.main_min,
@@ -496,6 +505,16 @@ static void test_motion(void) {
     vm.now_ms = 0;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(anim.scroll.value == 1 && !anim.busy);
+    // Render Heartbeat screen with populated waveform to exercise single-pass AA trace
+    IrCamera cam = {.running = true, .selected = true, .mode = IR_IMAGE, .fps = 25};
+    for (unsigned t = 0; t < 4000; t += 40) {
+        float v = 100.0f + ((t % 800) < 400 ? 1.2f : -1.2f);
+        heart_feed(&cam.reading, t, v);
+    }
+    w.screen = SCREEN_HEARTBEAT;
+    vm.camera = &cam;
+    vm.now_ms = 4000;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     for (int y = 0; y < UI_HEIGHT; ++y)
         for (int x = UI_WIDTH; x < STRIDE; ++x) assert(pixels[y * STRIDE + x] == 0);
     free(pixels);
@@ -516,6 +535,8 @@ static void test_ui_targets(void) {
     w.settings.events_enabled = false;
     assert(ui_hit_test(&vm, 800, 183, NULL) == UI_HIT_NONE);
     assert(ui_hit_test(&vm, 800, 260, NULL) == UI_HIT_NONE);
+    assert(ui_hit_test(&vm, 750, 320, NULL) == UI_HIT_TOGGLE_SOUND);
+    assert(ui_hit_test(&vm, 1140, 320, NULL) == UI_HIT_CYCLE_SOUND_VOL);
     assert(ui_hit_test(&vm, 800, 450, NULL) == UI_HIT_HEARTBEAT);
     w.settings.events_enabled = true;
     assert(workout_start(&w, 0));
@@ -572,6 +593,11 @@ int main(int argc, char **argv) {
         size_t n = fread(buf, 1, sizeof(buf) - 1, f);
         fclose(f);
         assert(n > 0 && strstr(buf, "version=2") != NULL && strstr(buf, ",0,7,0,0,") != NULL);
+    }
+    if (is("volume-preview-and-scaling")) {
+        assert(cue_count == 3);
+        assert(cue_peaks[0] >= 2500 && cue_peaks[0] < cue_peaks[1]);
+        assert(cue_peaks[1] < cue_peaks[2] && cue_peaks[2] >= 10500);
     }
     printf("CUES n=%u seq=%s\n", cue_count, cue_log);
     putchar('\x1e');

@@ -51,6 +51,7 @@ void workout_settings_defaults(WorkoutSettings *s) {
     s->events_enabled = true;
     s->event_freq = EVENT_FREQ_BALANCED;
     s->sound_enabled = true;
+    s->sound_volume = SOUND_VOL_HIGH;
     s->profile = (PulseProfile){0};
 }
 
@@ -63,6 +64,7 @@ void workout_settings_clamp(WorkoutSettings *s) {
     s->warmup_half_min = clamp_u16(s->warmup_half_min, 0, 60);
     s->cooldown_half_min = clamp_u16(s->cooldown_half_min, 0, 60);
     if (s->event_freq >= EVENT_FREQ_COUNT) s->event_freq = EVENT_FREQ_BALANCED;
+    if (s->sound_volume < SOUND_VOL_LOW || s->sound_volume > SOUND_VOL_HIGH) s->sound_volume = SOUND_VOL_HIGH;
     PulseProfile *p = &s->profile;
     if ((unsigned)p->formula > FORMULA_MALE) p->formula = FORMULA_UNSET;
     if (p->age < PROFILE_MIN_AGE || p->age > PROFILE_MAX_AGE) p->age = 0;
@@ -129,6 +131,16 @@ const char *workout_freq_window_text(uint8_t freq) {
     case EVENT_FREQ_FREQUENT: return "Every 7-10 min";
     case EVENT_FREQ_BALANCED:
     default: return "Every 10-15 min";
+    }
+}
+
+const char *workout_volume_label(bool enabled, uint8_t volume) {
+    if (!enabled) return "Off";
+    switch (volume) {
+    case SOUND_VOL_LOW: return "Low";
+    case SOUND_VOL_MED: return "Med";
+    case SOUND_VOL_HIGH:
+    default: return "High";
     }
 }
 
@@ -216,17 +228,76 @@ static void append_str(char *dst, size_t cap, size_t *pos, const char *src) {
     }
 }
 
+void workout_compute_preview(const WorkoutSettings *s, WorkoutPreview *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    if (!s) return;
+    WorkoutSettings cfg = *s;
+    workout_settings_clamp(&cfg);
+
+    uint64_t warmup_ms = (uint64_t)cfg.warmup_half_min * 30000ULL;
+    uint64_t cooldown_ms = (uint64_t)cfg.cooldown_half_min * 30000ULL;
+    uint64_t main_ms = (uint64_t)cfg.main_min * 60000ULL;
+    uint16_t phase_count = (uint16_t)((cfg.warmup_half_min > 0u ? 1u : 0u) +
+                                      (cfg.cooldown_half_min > 0u ? 1u : 0u));
+    uint16_t sets = 1u;
+    uint16_t actual_main_half = (uint16_t)(cfg.main_min * 2u);
+    bool rounded = false;
+    bool capped = false;
+    if (cfg.mode == WORKOUT_MODE_ZONE2) {
+        phase_count += 1u;
+    } else {
+        uint64_t set_half = (uint64_t)cfg.slow_half_min + (uint64_t)cfg.fast_half_min;
+        uint64_t set_ms = set_half * 30000ULL;
+        uint64_t raw_sets = set_ms > 0ULL ? ((main_ms + set_ms - 1ULL) / set_ms) : 1ULL;
+        if (raw_sets < 1ULL) raw_sets = 1ULL;
+        if (raw_sets > WORKOUT_MAX_SETS) {
+            capped = true;
+            raw_sets = WORKOUT_MAX_SETS;
+        }
+        sets = (uint16_t)raw_sets;
+        actual_main_half = (uint16_t)(sets * set_half);
+        rounded = !capped && (actual_main_half != (uint16_t)(cfg.main_min * 2u));
+        phase_count = (uint16_t)(phase_count + sets * 2u);
+    }
+    uint64_t total_ms = warmup_ms + (uint64_t)actual_main_half * 30000ULL + cooldown_ms;
+    uint16_t total_half = (uint16_t)((total_ms + 15000ULL) / 30000ULL);
+
+    out->sets = sets;
+    out->phase_count = phase_count;
+    out->total_ms = total_ms;
+    out->rounded = rounded;
+    out->capped = capped;
+
+    char total_str[20], warm[16], main_str[16], cool[16];
+    workout_format_half_min(total_half, total_str, sizeof(total_str));
+    workout_format_half_min(cfg.warmup_half_min, warm, sizeof(warm));
+    workout_format_half_min(actual_main_half, main_str, sizeof(main_str));
+    workout_format_half_min(cfg.cooldown_half_min, cool, sizeof(cool));
+    if (cfg.mode == WORKOUT_MODE_INTERVALS) {
+        const char *note = capped ? " (max 100)" : (rounded ? " (rounded)" : "");
+        snprintf(out->headline, sizeof(out->headline), "Total Ride   %s   *   %u %s%s",
+                 total_str, (unsigned)sets, sets == 1u ? "set" : "sets", note);
+    } else {
+        snprintf(out->headline, sizeof(out->headline), "Total Ride   %s", total_str);
+    }
+    snprintf(out->breakdown, sizeof(out->breakdown), "%s%s%s %s%s%s%s",
+             cfg.warmup_half_min ? warm : "",
+             cfg.warmup_half_min ? " warm-up  +  " : "",
+             main_str, cfg.mode == WORKOUT_MODE_INTERVALS ? "intervals" : "Zone 2",
+             cfg.cooldown_half_min ? "  +  " : "",
+             cfg.cooldown_half_min ? cool : "",
+             cfg.cooldown_half_min ? " cooldown" : "");
+}
+
 void workout_format_preview(const WorkoutSettings *s, char *out, size_t cap) {
     if (!s || !out || cap == 0) return;
     WorkoutSettings cfg = *s;
     workout_settings_clamp(&cfg);
+    WorkoutPreview p;
+    workout_compute_preview(&cfg, &p);
 
-    WorkoutPhase tmp[WORKOUT_MAX_PHASES];
-    uint16_t count = 0, sets = 1;
-    uint64_t total_ms = 0;
-    workout_build_schedule(&cfg, tmp, WORKOUT_MAX_PHASES, &count, &sets, &total_ms);
-
-    uint16_t total_half_min = (uint16_t)((total_ms + 15000ULL) / 30000ULL);
+    uint16_t total_half_min = (uint16_t)((p.total_ms + 15000ULL) / 30000ULL);
     char total_str[16], part_str[16], set_buf[48];
     workout_format_half_min(total_half_min, total_str, sizeof(total_str));
 
@@ -243,22 +314,18 @@ void workout_format_preview(const WorkoutSettings *s, char *out, size_t cap) {
         append_str(out, cap, &pos, " warm-up");
         need_plus = true;
     }
-
     if (need_plus) append_str(out, cap, &pos, " + ");
-    bool rounded = false;
     if (cfg.mode == WORKOUT_MODE_ZONE2) {
         snprintf(part_str, sizeof(part_str), "%um", (unsigned)cfg.main_min);
         append_str(out, cap, &pos, part_str);
         append_str(out, cap, &pos, " Zone 2");
     } else {
-        uint16_t actual_half = (uint16_t)(sets * (cfg.slow_half_min + cfg.fast_half_min));
+        uint16_t actual_half = (uint16_t)(p.sets * (cfg.slow_half_min + cfg.fast_half_min));
         workout_format_half_min(actual_half, part_str, sizeof(part_str));
         snprintf(set_buf, sizeof(set_buf), "%s intervals (%u %s)",
-                 part_str, (unsigned)sets, sets == 1u ? "set" : "sets");
+                 part_str, (unsigned)p.sets, p.sets == 1u ? "set" : "sets");
         append_str(out, cap, &pos, set_buf);
-        rounded = (actual_half != (uint16_t)(cfg.main_min * 2u));
     }
-
     if (cfg.cooldown_half_min > 0u) {
         workout_format_half_min(cfg.cooldown_half_min, part_str, sizeof(part_str));
         append_str(out, cap, &pos, " + ");
@@ -266,7 +333,8 @@ void workout_format_preview(const WorkoutSettings *s, char *out, size_t cap) {
         append_str(out, cap, &pos, " cooldown");
     }
     append_str(out, cap, &pos, ")");
-    if (rounded) append_str(out, cap, &pos, " * rounded to full sets");
+    if (p.capped) append_str(out, cap, &pos, " * capped at 100 sets");
+    else if (p.rounded) append_str(out, cap, &pos, " * rounded to full sets");
 }
 
 static bool is_ascii_digit(char ch) { return ch >= '0' && ch <= '9'; }

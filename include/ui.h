@@ -41,6 +41,7 @@ typedef enum {
     UI_HIT_CYCLE_FREQ,
     UI_HIT_OPEN_EVENTS,
     UI_HIT_TOGGLE_SOUND,
+    UI_HIT_CYCLE_SOUND_VOL,
     UI_HIT_OPEN_HISTORY,
     UI_HIT_EVENTS_RELOAD,
     UI_HIT_EVENTS_RESET,
@@ -96,22 +97,34 @@ typedef struct {
 } UiTransition;
 
 typedef struct {
+    bool valid;
+    WorkoutMode mode;
+    uint16_t main_min, slow_half_min, fast_half_min, warmup_half_min, cooldown_half_min;
+    WorkoutPreview preview;
+} UiPreviewCache;
+
+typedef struct {
     bool initialized, busy;
     WorkoutScreen screen;
     uint64_t last_ms;
     UiTransition red, green, blue, tab, events, sound, scroll, progress;
     UiTransition focus[SETUP_FOCUS_COUNT], preset[4];
+    UiPreviewCache preview_cache;
 } UiAnimator;
 
 typedef struct {
     Framebuffer fb;
+    uint32_t *backbuf;
     bool initialized;
+    bool has_frame;
+    uint64_t last_frame_hash;
     UiAnimator anim;
 } UiContext;
 
 Result ui_init(UiContext *ui);
 void ui_exit(UiContext *ui);
-void ui_draw(UiContext *ui, const UiViewModel *vm);
+void ui_invalidate(UiContext *ui);
+bool ui_draw(UiContext *ui, const UiViewModel *vm);
 void ui_draw_black(UiContext *ui);
 void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t stride_px,
                          const UiViewModel *vm, UiAnimator *anim);

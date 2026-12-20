@@ -27,9 +27,26 @@ static int16_t cue_pcm[CUE_SLOTS][CUE_SAMPLES] __attribute__((aligned(0x1000)));
 static CueBuf cue_bufs[CUE_SLOTS];
 static bool audio_ready;
 static bool audio_started;
+static unsigned active_channels;
+static uint8_t active_volume = SOUND_VOL_HIGH;
+static uint8_t target_volume = SOUND_VOL_HIGH;
 static unsigned in_flight_count;
 static bool idle_armed;
 static uint64_t idle_since_ms;
+
+static uint8_t clamp_volume(uint8_t volume) {
+    if (volume < SOUND_VOL_LOW) return SOUND_VOL_LOW;
+    return volume > SOUND_VOL_HIGH ? SOUND_VOL_HIGH : volume;
+}
+
+static void scale_mono(int16_t *samples, size_t frames, uint8_t volume) {
+    static const int32_t GAIN_PCT[4] = {0, 30, 60, 100};
+    if (volume >= SOUND_VOL_HIGH) return;
+    int32_t pct = GAIN_PCT[clamp_volume(volume)];
+    for (size_t i = 0; i < frames; i++) {
+        samples[i] = (int16_t)(((int32_t)samples[i] * pct) / 100);
+    }
+}
 
 static void expand_channels(int16_t *samples, size_t frames, unsigned channels) {
     if (channels < 2u) return;
@@ -42,7 +59,7 @@ static void expand_channels(int16_t *samples, size_t frames, unsigned channels) 
     }
 }
 
-static void prepare_cue(WorkoutCue cue, unsigned channels) {
+static void prepare_cue(WorkoutCue cue, unsigned channels, uint8_t volume) {
     unsigned idx = (unsigned)(cue - 1);
     int16_t *data = cue_pcm[idx];
     CueBuf *slot = &cue_bufs[idx];
@@ -50,6 +67,7 @@ static void prepare_cue(WorkoutCue cue, unsigned channels) {
     memset(slot, 0, sizeof(*slot));
     size_t frames = sound_synth_render(cue, data, SOUND_SYNTH_MAX_FRAMES);
     if (frames == 0) return;
+    scale_mono(data, frames, volume);
     expand_channels(data, frames, channels);
     slot->out.buffer = data;
     slot->out.buffer_size = sizeof(cue_pcm[0]);
@@ -57,6 +75,14 @@ static void prepare_cue(WorkoutCue cue, unsigned channels) {
     slot->out.data_offset = 0;
     armDCacheFlush(data, sizeof(cue_pcm[0]));
     slot->ready = true;
+}
+
+static void apply_pending_volume(void) {
+    if (!audio_ready || in_flight_count > 0 || active_volume == target_volume) return;
+    active_volume = target_volume;
+    for (int c = WORKOUT_CUE_NONE + 1; c < WORKOUT_CUE_COUNT; c++) {
+        prepare_cue((WorkoutCue)c, active_channels, active_volume);
+    }
 }
 
 static bool format_supported(void) {
@@ -73,9 +99,10 @@ bool sound_init(void) {
         return false;
     }
     (void)audoutStopAudioOut();
-    unsigned channels = audoutGetChannelCount();
+    active_channels = audoutGetChannelCount();
+    active_volume = clamp_volume(target_volume);
     for (int c = WORKOUT_CUE_NONE + 1; c < WORKOUT_CUE_COUNT; c++) {
-        prepare_cue((WorkoutCue)c, channels);
+        prepare_cue((WorkoutCue)c, active_channels, active_volume);
     }
     audio_ready = true;
     audio_started = false;
@@ -99,6 +126,11 @@ void sound_exit(void) {
 
 bool sound_active(void) { return audio_ready; }
 
+void sound_set_volume(uint8_t volume) {
+    target_volume = clamp_volume(volume);
+    apply_pending_volume();
+}
+
 static void mark_released(const AudioOutBuffer *released) {
     for (unsigned i = 0; i < CUE_SLOTS; i++) {
         if (released == &cue_bufs[i].out && cue_bufs[i].in_flight) {
@@ -121,6 +153,7 @@ static void drain_released(uint64_t now_ms) {
     if (in_flight_count == 0) {
         idle_armed = true;
         idle_since_ms = now_ms;
+        apply_pending_volume();
     }
 }
 
@@ -137,10 +170,10 @@ void sound_tick(uint64_t now_ms) {
 
 void sound_play(WorkoutCue cue, uint64_t now_ms) {
     if (!audio_ready || cue <= WORKOUT_CUE_NONE || cue >= WORKOUT_CUE_COUNT) return;
-    CueBuf *slot = &cue_bufs[cue - 1];
-    if (!slot->ready) return;
     if (in_flight_count > 0) drain_released(now_ms);
-    if (slot->in_flight) return;
+    apply_pending_volume();
+    CueBuf *slot = &cue_bufs[cue - 1];
+    if (!slot->ready || slot->in_flight) return;
     if (!audio_started) {
         if (R_FAILED(audoutStartAudioOut())) return;
         audio_started = true;

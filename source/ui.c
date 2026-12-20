@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "ui_font_aa.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -540,35 +541,36 @@ static void disclosure(Canvas *c, int y, const char *label, float focus) {
     focus_ring(c, RROW_X + 6, y + 3, RROW_W - 12, RROW_H - 6, focus);
 }
 
-static void draw_ride_preview(Canvas *c, const WorkoutSettings *s) {
-    WorkoutPhase phases[WORKOUT_MAX_PHASES];
-    uint16_t count, sets;
-    uint64_t total;
-    if (!workout_build_schedule(s, phases, WORKOUT_MAX_PHASES, &count, &sets, &total) || !total) return;
-    char total_text[20], warm[16], main[16], cool[16], label[96], parts[104];
-    workout_format_half_min((uint16_t)(total / 30000), total_text, sizeof(total_text));
-    workout_format_half_min(s->warmup_half_min, warm, sizeof(warm));
-    workout_format_half_min(s->cooldown_half_min, cool, sizeof(cool));
-    uint16_t main_half = (uint16_t)(total / 30000 - s->warmup_half_min - s->cooldown_half_min);
-    workout_format_half_min(main_half, main, sizeof(main));
-    bool intervals = s->mode == WORKOUT_MODE_INTERVALS;
-    if (intervals) {
-        snprintf(label, sizeof(label), "Total Ride   %s   *   %u %s%s", total_text, (unsigned)sets,
-                 sets == 1 ? "set" : "sets", main_half == s->main_min * 2 ? "" : " (rounded)");
-    } else snprintf(label, sizeof(label), "Total Ride   %s", total_text);
-    snprintf(parts, sizeof(parts), "%s%s%s %s%s%s%s", s->warmup_half_min ? warm : "",
-             s->warmup_half_min ? " warm-up  +  " : "", main, intervals ? "intervals" : "Zone 2",
-             s->cooldown_half_min ? "  +  " : "", s->cooldown_half_min ? cool : "",
-             s->cooldown_half_min ? " cooldown" : "");
+static const WorkoutPreview *cached_preview(UiAnimator *anim, const WorkoutSettings *s) {
+    UiPreviewCache *cache = &anim->preview_cache;
+    if (!cache->valid || cache->mode != s->mode || cache->main_min != s->main_min ||
+            cache->slow_half_min != s->slow_half_min || cache->fast_half_min != s->fast_half_min ||
+            cache->warmup_half_min != s->warmup_half_min ||
+            cache->cooldown_half_min != s->cooldown_half_min) {
+        cache->valid = true;
+        cache->mode = s->mode;
+        cache->main_min = s->main_min;
+        cache->slow_half_min = s->slow_half_min;
+        cache->fast_half_min = s->fast_half_min;
+        cache->warmup_half_min = s->warmup_half_min;
+        cache->cooldown_half_min = s->cooldown_half_min;
+        workout_compute_preview(s, &cache->preview);
+    }
+    return &cache->preview;
+}
+
+static void draw_ride_preview(Canvas *c, const WorkoutSettings *s, UiAnimator *anim) {
+    const WorkoutPreview *p = cached_preview(anim, s);
+    if (!p->total_ms) return;
     fill_round_rect(c, PREVIEW_X, PREVIEW_Y, PREVIEW_W, PREVIEW_H, 9, (Rgb){20,36,25}, 255);
     stroke_round_rect(c, PREVIEW_X, PREVIEW_Y, PREVIEW_W, PREVIEW_H, 9, 1, COL_GREEN_LIGHT, 90);
     int cx = PREVIEW_X + PREVIEW_W / 2;
-    ui_font_draw_centered(c, cx, PREVIEW_Y + 15, label, 20, UI_FONT_BOLD, COL_WHITE, 255, false);
-    ui_font_draw_centered(c, cx, PREVIEW_Y + 47, parts, 17, UI_FONT_REGULAR,
+    ui_font_draw_centered(c, cx, PREVIEW_Y + 15, p->headline, 20, UI_FONT_BOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, cx, PREVIEW_Y + 47, p->breakdown, 17, UI_FONT_REGULAR,
                           (Rgb){226,243,228}, 255, false);
 }
 
-static void draw_setup_screen(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
+static void draw_setup_screen(Canvas *c, const UiViewModel *vm, UiAnimator *anim) {
     const WorkoutState *w = vm->workout;
     const WorkoutSettings *s = &w->settings;
     bool intervals = s->mode == WORKOUT_MODE_INTERVALS;
@@ -608,7 +610,7 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, const UiAnimator
     float reveal = intervals ? anim->tab.value : 1 - anim->tab.value;
     if (reveal < 1) fill_rect(c, STEP_X - 5, STEP_Y0 - 5, STEP_W + 10, 267,
                               COL_CARD_DARK, (uint8_t)(100 * (1 - reveal)));
-    draw_ride_preview(c, s);
+    draw_ride_preview(c, s, anim);
 
     int x = RROW_X, y = RROW_Y0;
     group_box(c, x, y, RROW_W, 2 * RROW_DY + RROW_H);
@@ -637,8 +639,13 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, const UiAnimator
     y += 2 * RROW_DY;
     group_box(c, x, y, RROW_W, RROW_H);
     draw_check(c, x + 16, y + 16, anim->sound.value);
-    ui_font_draw(c, x + 54, y + 19, "Sound Effects (Chimes & Countdown Beeps)", 18,
-                 UI_FONT_SEMIBOLD, COL_WHITE, 255, RROW_W - 62, false);
+    ui_font_draw(c, x + 54, y + 19, "Sound Effects", 18,
+                 UI_FONT_SEMIBOLD, COL_WHITE, 255, 310, false);
+    fill_round_rect(c, x + 382, y + 9, 141, 38, 7, COL_INSET, 255);
+    stroke_round_rect(c, x + 382, y + 9, 141, 38, 7, 1, COL_BORDER, 255);
+    ui_font_draw_centered(c, x + 452, y + 19,
+                          workout_volume_label(s->sound_enabled, s->sound_volume),
+                          17, UI_FONT_SEMIBOLD, s->sound_enabled ? COL_GREEN_LIGHT : COL_MUTED, 255, false);
     focus_ring(c, x + 6, y + 3, RROW_W - 12, RROW_H - 6, focus[SETUP_FOCUS_SOUND].value);
     y += RROW_DY;
     uint32_t rides, minutes;
@@ -721,23 +728,56 @@ static void draw_ir_trace(Canvas *c, const HeartReading *h) {
         }
         return;
     }
+    float px[SAMPLES], py[SAMPLES];
     float scale = trace_scale(wave, n, h->raw);
-    float prev_x = 0, prev_y = 0;
     Rgb ink = h->status == HR_OK || h->status == HR_STEADY ? COL_TEAL : COL_SKY;
     for (unsigned i = 0; i < n; ++i) {
-        float x = X + 8 + (float)(i + SAMPLES - n) * (W - 16) / (SAMPLES - 1);
-        float y = Y + H / 2 - clampf(wave[i] / scale, -1, 1) * (H / 2 - 10);
-        if (i) {
-            int steps = (int)(absf(y - prev_y) + x - prev_x) + 1;
-            for (int j = 1; j <= steps; ++j) {
-                float t = (float)j / steps;
-                fill_circle_aa(c, prev_x + (x - prev_x) * t, prev_y + (y - prev_y) * t, 1.35f, ink, 230);
+        px[i] = X + 8 + (float)(i + SAMPLES - n) * (W - 16) / (SAMPLES - 1);
+        py[i] = Y + H / 2 - clampf(wave[i] / scale, -1, 1) * (H / 2 - 10);
+    }
+    const float rad = 1.35f;
+    const float cutoff = rad + 0.65f;
+    const float cutoff_d2 = cutoff * cutoff;
+    int gx0 = (int)(px[0] - cutoff);
+    int gx1 = (int)(px[n - 1] + cutoff) + 1;
+    if (gx0 < X + 2) gx0 = X + 2;
+    if (gx1 > X + W - 2) gx1 = X + W - 2;
+    unsigned seg = 0;
+    for (int ix = gx0; ix <= gx1; ++ix) {
+        float fx = (float)ix + 0.5f;
+        while (seg + 1 < n - 1 && px[seg + 1] + cutoff < fx) ++seg;
+        float lo_y = (float)(Y + H), hi_y = (float)Y;
+        unsigned end = seg;
+        while (end < n - 1 && px[end] - cutoff <= fx) {
+            float a = py[end] < py[end + 1] ? py[end] : py[end + 1];
+            float b = py[end] > py[end + 1] ? py[end] : py[end + 1];
+            if (a < lo_y) lo_y = a;
+            if (b > hi_y) hi_y = b;
+            ++end;
+        }
+        int iy0 = (int)(lo_y - cutoff);
+        int iy1 = (int)(hi_y + cutoff) + 1;
+        if (iy0 < Y + 2) iy0 = Y + 2;
+        if (iy1 > Y + H - 2) iy1 = Y + H - 2;
+        for (int iy = iy0; iy <= iy1; ++iy) {
+            float fy = (float)iy + 0.5f;
+            float min_d2 = cutoff_d2;
+            for (unsigned k = seg; k < end; ++k) {
+                float vx = px[k + 1] - px[k], vy = py[k + 1] - py[k];
+                float wx = fx - px[k], wy = fy - py[k];
+                float len2 = vx * vx + vy * vy;
+                float t = len2 > 1e-6f ? clampf((wx * vx + wy * vy) / len2, 0.0f, 1.0f) : 0.0f;
+                float dx = wx - t * vx, dy = wy - t * vy;
+                float d2 = dx * dx + dy * dy;
+                if (d2 < min_d2) min_d2 = d2;
+            }
+            if (min_d2 < cutoff_d2) {
+                float cov = clampf(0.5f - (sqrtf_exact(min_d2) - rad), 0.0f, 1.0f);
+                if (cov > 0.002f) blend_pixel(c, ix, iy, ink, (uint8_t)(cov * 230.0f + 0.5f));
             }
         }
-        prev_x = x;
-        prev_y = y;
     }
-    fill_circle_aa(c, prev_x, prev_y, 4, ink, 255);
+    fill_circle_aa(c, px[n - 1], py[n - 1], 4, ink, 255);
 }
 
 static void draw_light_map(Canvas *c, const IrCamera *cam) {
@@ -1313,7 +1353,8 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
         if (in_rect(x, y, RROW_X, RROW_Y0 + 0 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_TOGGLE_EVENTS;
         if (w->settings.events_enabled && in_rect(x, y, RROW_X, RROW_Y0 + 1 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_CYCLE_FREQ;
         if (w->settings.events_enabled && in_rect(x, y, RROW_X, RROW_Y0 + 2 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_OPEN_EVENTS;
-        if (in_rect(x, y, RROW_X, RROW_Y0 + 3 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_TOGGLE_SOUND;
+        if (in_rect(x, y, RROW_X, RROW_Y0 + 3 * RROW_DY, RROW_W, RROW_H))
+            return x >= RROW_X + 374 ? UI_HIT_CYCLE_SOUND_VOL : UI_HIT_TOGGLE_SOUND;
         if (in_rect(x, y, RROW_X, RROW_Y0 + 4 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_OPEN_HISTORY;
         if (in_rect(x, y, RROW_X, RROW_Y0 + 5 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_HEARTBEAT;
         return UI_HIT_NONE;
@@ -1407,6 +1448,137 @@ void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t
     draw_footer(&c, vm);
 }
 
+static uint64_t hash_u64(uint64_t h, uint64_t v) {
+    h ^= v;
+    return h * 1099511628211ULL;
+}
+
+static uint64_t hash_bytes(uint64_t h, const void *data, size_t len) {
+    const uint8_t *p = (const uint8_t *)data;
+    for (size_t i = 0; i < len; i++) {
+        h ^= p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static uint64_t hash_str(uint64_t h, const char *s) {
+    if (!s) return hash_u64(h, 0);
+    for (size_t i = 0; s[i] && i < 256; i++) {
+        h ^= (uint8_t)s[i];
+        h *= 1099511628211ULL;
+    }
+    return hash_u64(h, 0xFF);
+}
+
+static uint64_t ui_view_hash(const UiViewModel *vm) {
+    const WorkoutState *w = vm->workout;
+    const WorkoutSettings *s = &w->settings;
+    uint64_t h = 14695981039346656037ULL;
+    h = hash_u64(h, (uint64_t)w->screen);
+    h = hash_u64(h, (uint64_t)s->mode);
+    h = hash_u64(h, s->main_min);
+    h = hash_u64(h, s->slow_half_min);
+    h = hash_u64(h, s->fast_half_min);
+    h = hash_u64(h, s->warmup_half_min);
+    h = hash_u64(h, s->cooldown_half_min);
+    h = hash_u64(h, (uint64_t)s->events_enabled | ((uint64_t)s->event_freq << 1) |
+                    ((uint64_t)s->sound_enabled << 4) | ((uint64_t)s->sound_volume << 5));
+    h = hash_u64(h, (uint64_t)s->profile.enabled | ((uint64_t)s->profile.formula << 1) |
+                    ((uint64_t)s->profile.age << 4) | ((uint64_t)s->profile.kg << 20));
+    h = hash_u64(h, (uint64_t)w->is_running | ((uint64_t)w->is_paused << 1) |
+                    ((uint64_t)w->is_event_active << 2) | ((uint64_t)w->completed_naturally << 3) |
+                    ((uint64_t)w->end_confirm_pending << 4) | ((uint64_t)w->clear_history_pending << 5));
+    h = hash_u64(h, vm->setup_focus);
+    h = hash_u64(h, vm->profile_focus);
+    h = hash_u64(h, vm->events_scroll);
+    h = hash_u64(h, vm->history_scroll);
+    h = hash_u64(h, vm->summary_scroll);
+    h = hash_u64(h, (uint64_t)vm->has_battery | ((uint64_t)vm->battery_pct << 1) |
+                    ((uint64_t)vm->charging << 9));
+    h = hash_str(h, vm->status_toast);
+    h = hash_str(h, vm->version);
+    h = hash_u64(h, w->event_pool.count);
+    h = hash_u64(h, w->history.count);
+    h = hash_u64(h, w->completed_event_count);
+    if (w->screen == SCREEN_SETUP || w->screen == SCREEN_HISTORY || w->screen == SCREEN_SUMMARY) {
+        uint32_t rides = 0, minutes = 0;
+        workout_weekly_stats(&w->history, vm->now_epoch_sec, &rides, &minutes);
+        h = hash_u64(h, ((uint64_t)rides << 32) | minutes);
+    }
+    if (w->screen == SCREEN_EVENTS) {
+        for (uint16_t i = 0; i < w->event_pool.count && i < WORKOUT_MAX_EVENTS; i++)
+            h = hash_str(h, w->event_pool.items[i]);
+    } else if (w->screen == SCREEN_HISTORY) {
+        for (uint16_t i = 0; i < w->history.count && i < WORKOUT_MAX_HISTORY; i++)
+            h = hash_bytes(h, &w->history.items[i], sizeof(w->history.items[i]));
+    } else if (w->screen == SCREEN_SUMMARY) {
+        h = hash_u64(h, w->total_active_ms / 1000ULL);
+        PulseSummary ps = pulse_summary(&w->pulse);
+        h = hash_bytes(h, &ps, sizeof(ps));
+        for (uint16_t i = 0; i < w->completed_event_count && i < WORKOUT_MAX_COMPLETED_EVENTS; i++)
+            h = hash_str(h, w->completed_events[i]);
+    } else if (w->screen == SCREEN_TRACKER) {
+        h = hash_u64(h, w->phase_index);
+        h = hash_u64(h, w->phase_count);
+        h = hash_u64(h, w->total_sets);
+        h = hash_u64(h, w->total_active_ms / 1000ULL);
+        h = hash_u64(h, (w->phase_remaining_ms + 999ULL) / 1000ULL);
+        if (w->total_planned_ms) {
+            uint64_t elapsed = 0;
+            for (unsigned i = 0; i < w->phase_index && i < w->phase_count; ++i)
+                elapsed += w->phases[i].duration_ms;
+            const WorkoutPhase *ph = workout_current_phase(w);
+            if (ph && ph->duration_ms >= w->phase_remaining_ms)
+                elapsed += ph->duration_ms - w->phase_remaining_ms;
+            h = hash_u64(h, elapsed * UI_WIDTH / w->total_planned_ms);
+        }
+        if (w->is_event_active) {
+            const QuestTimer *qt = &w->quest_timer;
+            h = hash_str(h, w->current_event_text);
+            h = hash_u64(h, qt->default_ms);
+            h = hash_u64(h, (qt->remaining_ms + 999u) / 1000u);
+            h = hash_u64(h, (uint64_t)qt->is_running | ((uint64_t)qt->detected << 1));
+            if (qt->is_running && qt->default_ms)
+                h = hash_u64(h, (uint64_t)(qt->default_ms - qt->remaining_ms) * 552ULL / qt->default_ms);
+        }
+        if (s->profile.enabled) {
+            const RidePulse *p = &w->pulse;
+            h = hash_u64(h, p->readings);
+            h = hash_u64(h, p->bpm);
+            h = hash_u64(h, p->peak_bpm);
+            h = hash_u64(h, p->bpm_sum);
+            h = hash_u64(h, (uint64_t)(p->kcal * 10.0));
+            h = hash_u64(h, p->covered_ms > 0 ? 1ULL : 0ULL);
+            h = hash_u64(h, pulse_current(p, w->total_active_ms) ? 1ULL : 0ULL);
+            if (!w->is_paused) {
+                uint64_t next_s = p->next_ms > w->total_active_ms
+                                      ? (p->next_ms - w->total_active_ms + 999ULL) / 1000ULL : 0ULL;
+                h = hash_u64(h, next_s);
+            }
+        }
+    }
+    if (vm->camera && (w->screen == SCREEN_HEARTBEAT || (w->screen == SCREEN_TRACKER && s->profile.enabled))) {
+        const IrCamera *cam = vm->camera;
+        const HeartReading *hr = &cam->reading;
+        h = hash_u64(h, (uint64_t)cam->running | ((uint64_t)cam->selected << 1) |
+                        ((uint64_t)cam->mode << 2) | ((uint64_t)cam->quality << 5));
+        h = hash_u64(h, (uint64_t)cam->id);
+        h = hash_u64(h, cam->session_ms);
+        h = hash_u64(h, cam->started_ms);
+        h = hash_u64(h, cam->fps);
+        h = hash_u64(h, cam->clipped_pct);
+        h = hash_u64(h, (uint64_t)hr->status | ((uint64_t)hr->bpm << 8) | ((uint64_t)hr->samples << 24));
+        h = hash_u64(h, hr->error);
+        if (cam->running && hr->samples) {
+            uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0ULL;
+            uint64_t win = scan_window_ms(cam);
+            h = hash_u64(h, elapsed * 520ULL / win);
+        }
+    }
+    return h;
+}
+
 Result ui_init(UiContext *ui) {
     if (!ui) return MAKERESULT(Module_Libnx, LibnxError_IoError);
     memset(ui, 0, sizeof(*ui));
@@ -1418,31 +1590,64 @@ Result ui_init(UiContext *ui) {
         framebufferClose(&ui->fb);
         return rc;
     }
+    ui->backbuf = (uint32_t *)calloc((size_t)UI_WIDTH * UI_HEIGHT, sizeof(uint32_t));
     ui->initialized = true;
     return 0;
 }
 
 void ui_exit(UiContext *ui) {
     if (!ui || !ui->initialized) return;
+    free(ui->backbuf);
+    ui->backbuf = NULL;
     framebufferClose(&ui->fb);
     ui->initialized = false;
+    ui->has_frame = false;
 }
 
-void ui_draw(UiContext *ui, const UiViewModel *vm) {
-    if (!ui || !ui->initialized || !vm || !vm->workout) return;
+void ui_invalidate(UiContext *ui) {
+    if (ui) ui->has_frame = false;
+}
+
+bool ui_draw(UiContext *ui, const UiViewModel *vm) {
+    if (!ui || !ui->initialized || !vm || !vm->workout) return false;
+    const WorkoutState *w = vm->workout;
+    bool quest_pulse = w->screen == SCREEN_TRACKER && w->is_event_active &&
+                       vm->now_ms >= w->event_opened_ms &&
+                       vm->now_ms - w->event_opened_ms <= 1900ULL;
+    uint64_t hash = ui_view_hash(vm);
+    if (ui->has_frame && !ui->anim.busy && !quest_pulse && hash == ui->last_frame_hash) {
+        return false;
+    }
     u32 stride = 0;
     uint32_t *buf = (uint32_t *)framebufferBegin(&ui->fb, &stride);
     if (buf) {
-        ui_render_to_buffer(buf, UI_WIDTH, UI_HEIGHT, stride / 4, vm, &ui->anim);
+        uint32_t stride_px = stride / 4;
+        if (ui->backbuf) {
+            ui_render_to_buffer(ui->backbuf, UI_WIDTH, UI_HEIGHT, UI_WIDTH, vm, &ui->anim);
+            if (stride_px == UI_WIDTH) {
+                memcpy(buf, ui->backbuf, (size_t)UI_WIDTH * UI_HEIGHT * sizeof(uint32_t));
+            } else {
+                for (uint32_t y = 0; y < UI_HEIGHT; y++) {
+                    memcpy(buf + y * stride_px, ui->backbuf + y * UI_WIDTH,
+                           (size_t)UI_WIDTH * sizeof(uint32_t));
+                }
+            }
+        } else {
+            ui_render_to_buffer(buf, UI_WIDTH, UI_HEIGHT, stride_px, vm, &ui->anim);
+        }
         framebufferEnd(&ui->fb);
     }
+    ui->has_frame = true;
+    ui->last_frame_hash = hash;
 #ifdef WORKOUT_UI_TEST_HOOK
     workout_ui_test_record(vm, false);
 #endif
+    return true;
 }
 
 void ui_draw_black(UiContext *ui) {
     if (!ui || !ui->initialized) return;
+    ui_invalidate(ui);
     u32 stride = 0;
     uint32_t *buf = (uint32_t *)framebufferBegin(&ui->fb, &stride);
     if (buf) {

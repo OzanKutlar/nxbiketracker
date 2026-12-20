@@ -38,6 +38,12 @@ typedef enum {
     PHASE_TYPE_COUNT = 5,
 } PhaseType;
 
+enum {
+    SOUND_VOL_LOW = 1,
+    SOUND_VOL_MED = 2,
+    SOUND_VOL_HIGH = 3,
+};
+
 typedef enum {
     WORKOUT_CUE_NONE = 0,
     WORKOUT_CUE_DING = 1,
@@ -67,8 +73,19 @@ typedef struct {
     bool events_enabled;
     uint8_t event_freq;        // EventFreq
     bool sound_enabled;
+    uint8_t sound_volume;      // SOUND_VOL_LOW..SOUND_VOL_HIGH
     PulseProfile profile;
 } WorkoutSettings;
+
+typedef struct {
+    uint16_t sets;
+    uint16_t phase_count;
+    uint64_t total_ms;
+    bool rounded;
+    bool capped;
+    char headline[96];
+    char breakdown[104];
+} WorkoutPreview;
 
 typedef struct {
     PhaseType type;
@@ -153,9 +170,11 @@ const char *workout_phase_label(PhaseType type);
 const char *workout_phase_cue(PhaseType type);
 const char *workout_freq_label(uint8_t freq);
 const char *workout_freq_window_text(uint8_t freq);
+const char *workout_volume_label(bool enabled, uint8_t volume);
 
 void workout_format_duration(uint64_t total_secs, bool force_hours, char *out, size_t cap);
 void workout_format_half_min(uint16_t half_min, char *out, size_t cap);
+void workout_compute_preview(const WorkoutSettings *s, WorkoutPreview *out);
 void workout_format_preview(const WorkoutSettings *s, char *out, size_t cap);
 
 bool workout_build_schedule(const WorkoutSettings *s, WorkoutPhase *phases, uint16_t max_phases,

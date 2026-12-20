@@ -45,6 +45,7 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      "events_enabled=%u\n"
                      "event_freq=%u\n"
                      "sound_enabled=%u\n"
+                     "sound_volume=%u\n"
                      "heartbeat=%u\nformula=%u\nage=%u\nweight_kg=%u\n",
                      (unsigned)cfg.mode,
                      (unsigned)cfg.main_min,
@@ -55,6 +56,7 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      cfg.events_enabled ? 1u : 0u,
                      (unsigned)cfg.event_freq,
                      cfg.sound_enabled ? 1u : 0u,
+                     (unsigned)cfg.sound_volume,
                      cfg.profile.enabled ? 1u : 0u, (unsigned)cfg.profile.formula,
                      (unsigned)cfg.profile.age, (unsigned)cfg.profile.kg);
     if (n <= 0 || (size_t)n >= cap) return false;
@@ -114,6 +116,11 @@ static bool parse_settings_line(const char *line, size_t len, WorkoutSettings *p
         return true;
     }
     if (key_equals(line, klen, "sound_enabled")) return parse_bool(val, vlen, &parsed->sound_enabled);
+    if (key_equals(line, klen, "sound_volume")) {
+        if (!parse_u64(val, vlen, 1, &num) || num < SOUND_VOL_LOW || num > SOUND_VOL_HIGH) return false;
+        parsed->sound_volume = (uint8_t)num;
+        return true;
+    }
     PulseProfile *p = &parsed->profile;
     if (key_equals(line, klen, "heartbeat")) return parse_bool(val, vlen, &p->enabled);
     if (key_equals(line, klen, "formula")) {

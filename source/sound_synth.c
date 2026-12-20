@@ -1,4 +1,5 @@
 #include "sound_synth.h"
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -29,8 +30,6 @@ typedef struct {
     unsigned ms;
     CueRenderFn render;
 } CueSpec;
-
-static float mix_buf[SOUND_SYNTH_MAX_FRAMES];
 
 static float sine_cycles(float phase) {
     float x = (phase < 0.5f ? phase : phase - 1.0f) * TWO_PI_F;
@@ -157,7 +156,8 @@ size_t sound_synth_render(WorkoutCue cue, int16_t *out, size_t cap) {
     size_t frames = sound_synth_frames(cue);
     if (!out || frames == 0 || cap == 0) return 0;
     if (frames > cap) frames = cap;
-    memset(mix_buf, 0, frames * sizeof(mix_buf[0]));
+    float *mix_buf = (float *)calloc(frames, sizeof(float));
+    if (!mix_buf) return 0;
     CUE_SPECS[cue].render(mix_buf, frames);
     apply_edges(mix_buf, frames);
     float peak = 0.0f;
@@ -165,8 +165,12 @@ size_t sound_synth_render(WorkoutCue cue, int16_t *out, size_t cap) {
         float v = mix_buf[i] < 0.0f ? -mix_buf[i] : mix_buf[i];
         if (v > peak) peak = v;
     }
-    if (!(peak > 1e-6f)) return 0;
+    if (!(peak > 1e-6f)) {
+        free(mix_buf);
+        return 0;
+    }
     float scale = PEAK_LEVEL / peak;
     for (size_t i = 0; i < frames; i++) out[i] = to_sample(mix_buf[i] * scale);
+    free(mix_buf);
     return frames;
 }

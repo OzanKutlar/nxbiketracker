@@ -276,6 +276,18 @@ static void persist_profile(const AppActions *a, uint64_t now) {
         set_toast(a->toast, a->toast_cap, a->toast_until_ms, now, "Profile not saved - check SD card");
 }
 
+static void step_sound_level(WorkoutSettings *s, int dir) {
+    int level = s->sound_enabled ? (int)s->sound_volume : 0;
+    level = (level + (dir > 0 ? 1 : 3)) % 4;
+    if (level == 0) {
+        s->sound_enabled = false;
+    } else {
+        s->sound_enabled = true;
+        s->sound_volume = (uint8_t)level;
+    }
+    sound_set_volume(s->sound_volume);
+}
+
 static void pulse_sound(const WorkoutState *w, WorkoutCue cue, uint64_t now) {
     if (w->settings.sound_enabled) sound_play(cue, now);
 }
@@ -343,7 +355,8 @@ static bool handle_setup_adjust(const AppActions *a, int dir, uint64_t now_ms) {
         s->event_freq = (uint8_t)((s->event_freq + (dir > 0 ? 1u : (EVENT_FREQ_COUNT - 1u))) % EVENT_FREQ_COUNT);
         changed = true;
     } else if (f == SETUP_FOCUS_SOUND) {
-        s->sound_enabled = !s->sound_enabled;
+        step_sound_level(s, dir);
+        if (s->sound_enabled) sound_play(WORKOUT_CUE_SOFT_TICK, now_ms);
         changed = true;
     }
     if (changed) mark_settings_dirty(a, now_ms);
@@ -404,6 +417,14 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
         return true;
     case UI_HIT_TOGGLE_SOUND:
         s->sound_enabled = !s->sound_enabled;
+        sound_set_volume(s->sound_volume);
+        if (s->sound_enabled) sound_play(WORKOUT_CUE_SOFT_TICK, now_ms);
+        *a->setup_focus = SETUP_FOCUS_SOUND;
+        mark_settings_dirty(a, now_ms);
+        return true;
+    case UI_HIT_CYCLE_SOUND_VOL:
+        step_sound_level(s, 1);
+        if (s->sound_enabled) sound_play(WORKOUT_CUE_SOFT_TICK, now_ms);
         *a->setup_focus = SETUP_FOCUS_SOUND;
         mark_settings_dirty(a, now_ms);
         return true;
@@ -470,6 +491,7 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
         return false;
     case UI_HIT_TRACKER_MUTE:
         s->sound_enabled = !s->sound_enabled;
+        if (s->sound_enabled) sound_play(WORKOUT_CUE_SOFT_TICK, now_ms);
         mark_settings_dirty(a, now_ms);
         return true;
     case UI_HIT_TRACKER_END:
@@ -569,6 +591,9 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
                 w->screen = SCREEN_HISTORY;
                 return true;
             }
+            if (*a->setup_focus == SETUP_FOCUS_SOUND) {
+                return handle_touch_hit(a, UI_HIT_TOGGLE_SOUND, 0, now_ms, epoch_sec);
+            }
             return handle_setup_adjust(a, 1, now_ms);
         }
         return false;
@@ -646,6 +671,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
         }
         if (down & HidNpadButton_L) {
             w->settings.sound_enabled = !w->settings.sound_enabled;
+            if (w->settings.sound_enabled) sound_play(WORKOUT_CUE_SOFT_TICK, now_ms);
             mark_settings_dirty(a, now_ms);
             return true;
         }
@@ -731,6 +757,7 @@ int main(void) {
     StorageIo history_io = {.read = sd_read_cb, .write = sd_write_cb, .ctx = &history_ctx};
 
     (void)storage_settings_load(&workout.settings, &settings_io);
+    sound_set_volume(workout.settings.sound_volume);
     (void)storage_events_load(&workout.event_pool, &events_io);
     (void)storage_history_load(&workout.history, &history_io);
 
@@ -787,6 +814,7 @@ int main(void) {
                 }
             }
         } else if (!was_focused && focused) {
+            ui_invalidate(&ui);
             if (toast[0] != '\0') toast_until_ms = now_ms + TOAST_DURATION_MS;
         }
         was_focused = focused;

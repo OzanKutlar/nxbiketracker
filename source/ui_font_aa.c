@@ -7,7 +7,8 @@ enum {
     MAX_FLAT_SEGS = 48,
     MAX_DOTS = 4,
     CACHE_SLOTS = 512,
-    ARENA_BYTES = 768 * 1024,
+    ARENA_BANKS = 2,
+    BANK_BYTES = 384 * 1024,
     TABULAR_DIGIT_ADV = 64,
     TABULAR_COLON_ADV = 26,
 };
@@ -36,6 +37,7 @@ typedef struct {
 
 typedef struct {
     float x0, y0, x1, y1;
+    float minx, miny, maxx, maxy;
 } Seg2;
 
 typedef struct {
@@ -48,12 +50,16 @@ typedef struct {
     int16_t ox, oy;
     uint16_t bw, bh;
     uint16_t adv_px;
+    uint8_t bank;
     bool used;
 } CacheEntry;
 
 static CacheEntry g_cache[CACHE_SLOTS];
-static uint8_t g_arena[ARENA_BYTES];
-static uint32_t g_arena_used;
+static CacheEntry g_rehash[CACHE_SLOTS];
+static uint8_t g_arena[ARENA_BANKS][BANK_BYTES];
+static uint32_t g_bank_used[ARENA_BANKS];
+static uint32_t g_bank_entries[ARENA_BANKS];
+static uint8_t g_active_bank;
 static uint32_t g_cache_count;
 
 #define GL(x0, y0, x1, y1) {GCMD_LINE, (x0), (y0), (x1), (y1), 0, 0}
@@ -220,6 +226,14 @@ static float dist_sq_seg(float px, float py, const Seg2 *s) {
     return dx * dx + dy * dy;
 }
 
+static Seg2 make_seg(float x0, float y0, float x1, float y1) {
+    return (Seg2){
+        x0, y0, x1, y1,
+        x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1,
+        x0 > x1 ? x0 : x1, y0 > y1 ? y0 : y1,
+    };
+}
+
 static void flatten_glyph(const GlyphDef *g, float scale, float stroke_r,
                           Seg2 *segs, int *seg_count, Dot2 *dots, int *dot_count) {
     int ns = 0, nd = 0;
@@ -227,10 +241,8 @@ static void flatten_glyph(const GlyphDef *g, float scale, float stroke_r,
         const GlyphCmd *c = &g->cmds[i];
         if (c->kind == GCMD_END) break;
         if (c->kind == GCMD_LINE && ns < MAX_FLAT_SEGS) {
-            segs[ns++] = (Seg2){
-                (float)c->a * scale, (float)c->b * scale,
-                (float)c->c * scale, (float)c->d * scale,
-            };
+            segs[ns++] = make_seg((float)c->a * scale, (float)c->b * scale,
+                                  (float)c->c * scale, (float)c->d * scale);
         } else if (c->kind == GCMD_QUAD) {
             enum { STEPS = 8 };
             float x0 = (float)c->a * scale, y0 = (float)c->b * scale;
@@ -242,7 +254,7 @@ static void flatten_glyph(const GlyphDef *g, float scale, float stroke_r,
                 float u = 1.0f - t;
                 float nx = u * u * x0 + 2.0f * u * t * cx + t * t * x1;
                 float ny = u * u * y0 + 2.0f * u * t * cy + t * t * y1;
-                segs[ns++] = (Seg2){px, py, nx, ny};
+                segs[ns++] = make_seg(px, py, nx, ny);
                 px = nx;
                 py = ny;
             }
@@ -262,7 +274,7 @@ static void flatten_glyph(const GlyphDef *g, float scale, float stroke_r,
                 float ang = a0 + da * (float)k;
                 float nx = cx + rx * cos_rad(ang);
                 float ny = cy + ry * sin_rad(ang);
-                segs[ns++] = (Seg2){px, py, nx, ny};
+                segs[ns++] = make_seg(px, py, nx, ny);
                 px = nx;
                 py = ny;
             }
@@ -277,7 +289,9 @@ static void flatten_glyph(const GlyphDef *g, float scale, float stroke_r,
 
 void ui_font_cache_reset(void) {
     memset(g_cache, 0, sizeof(g_cache));
-    g_arena_used = 0;
+    g_bank_used[0] = g_bank_used[1] = 0;
+    g_bank_entries[0] = g_bank_entries[1] = 0;
+    g_active_bank = 0;
     g_cache_count = 0;
 }
 
@@ -292,6 +306,48 @@ static uint32_t hash_key(uint32_t k) {
     return k & (CACHE_SLOTS - 1u);
 }
 
+static void flip_cache_bank(void) {
+    uint8_t keep = g_active_bank;
+    uint8_t next = (uint8_t)(1u - keep);
+    uint32_t nkept = 0;
+    for (uint32_t i = 0; i < CACHE_SLOTS; i++) {
+        if (g_cache[i].used && g_cache[i].bank == keep) g_rehash[nkept++] = g_cache[i];
+    }
+    memset(g_cache, 0, sizeof(g_cache));
+    g_cache_count = 0;
+    for (uint32_t i = 0; i < nkept; i++) {
+        uint32_t slot = hash_key(g_rehash[i].key);
+        for (unsigned probe = 0; probe < CACHE_SLOTS; probe++) {
+            CacheEntry *e = &g_cache[(slot + probe) & (CACHE_SLOTS - 1u)];
+            if (!e->used) {
+                *e = g_rehash[i];
+                g_cache_count++;
+                break;
+            }
+        }
+    }
+    g_bank_entries[keep] = nkept;
+    g_active_bank = next;
+    g_bank_used[next] = 0;
+    g_bank_entries[next] = 0;
+}
+
+static void promote_entry(CacheEntry *e) {
+    if (e->bank == g_active_bank) return;
+    uint32_t need = (uint32_t)e->bw * (uint32_t)e->bh;
+    if (g_bank_used[g_active_bank] + need > (BANK_BYTES * 3u) / 4u ||
+            g_bank_entries[g_active_bank] >= (CACHE_SLOTS * 3u) / 8u) {
+        return;
+    }
+    uint32_t new_off = g_bank_used[g_active_bank];
+    if (need > 0) memcpy(g_arena[g_active_bank] + new_off, g_arena[e->bank] + e->offset, need);
+    if (g_bank_entries[e->bank] > 0) g_bank_entries[e->bank]--;
+    e->bank = g_active_bank;
+    e->offset = new_off;
+    g_bank_used[g_active_bank] += need;
+    g_bank_entries[g_active_bank]++;
+}
+
 static const CacheEntry *lookup_or_rasterize(char ch, int px_h, UiFontWeight weight) {
     if (ch < 32 || ch > 126) ch = '?';
     if (px_h < 10) px_h = 10;
@@ -302,10 +358,11 @@ static const CacheEntry *lookup_or_rasterize(char ch, int px_h, UiFontWeight wei
     for (unsigned probe = 0; probe < CACHE_SLOTS; probe++) {
         CacheEntry *e = &g_cache[(slot + probe) & (CACHE_SLOTS - 1u)];
         if (!e->used) break;
-        if (e->key == key) return e;
+        if (e->key == key) {
+            promote_entry(e);
+            return e;
+        }
     }
-
-    if (g_cache_count >= (CACHE_SLOTS * 3u) / 4u) ui_font_cache_reset();
 
     const GlyphDef *g = &GLYPHS[(unsigned char)ch - 32];
     float scale = (float)px_h / 100.0f;
@@ -321,14 +378,10 @@ static const CacheEntry *lookup_or_rasterize(char ch, int px_h, UiFontWeight wei
     if (nsegs > 0 || ndots > 0) {
         float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
         for (int i = 0; i < nsegs; i++) {
-            if (segs[i].x0 < minx) minx = segs[i].x0;
-            if (segs[i].x1 < minx) minx = segs[i].x1;
-            if (segs[i].x0 > maxx) maxx = segs[i].x0;
-            if (segs[i].x1 > maxx) maxx = segs[i].x1;
-            if (segs[i].y0 < miny) miny = segs[i].y0;
-            if (segs[i].y1 < miny) miny = segs[i].y1;
-            if (segs[i].y0 > maxy) maxy = segs[i].y0;
-            if (segs[i].y1 > maxy) maxy = segs[i].y1;
+            if (segs[i].minx < minx) minx = segs[i].minx;
+            if (segs[i].maxx > maxx) maxx = segs[i].maxx;
+            if (segs[i].miny < miny) miny = segs[i].miny;
+            if (segs[i].maxy > maxy) maxy = segs[i].maxy;
         }
         float pad = sr + 1.5f;
         minx -= pad; miny -= pad; maxx += pad; maxy += pad;
@@ -350,33 +403,47 @@ static const CacheEntry *lookup_or_rasterize(char ch, int px_h, UiFontWeight wei
     }
 
     uint32_t need = (uint32_t)bw * (uint32_t)bh;
-    if (need > ARENA_BYTES) return NULL;
-    if (g_arena_used + need > ARENA_BYTES) ui_font_cache_reset();
+    if (need > BANK_BYTES) return NULL;
+    if (g_bank_used[g_active_bank] + need > BANK_BYTES ||
+            g_bank_entries[g_active_bank] >= CACHE_SLOTS / 2u ||
+            g_cache_count >= (CACHE_SLOTS * 3u) / 4u) {
+        flip_cache_bank();
+        if (g_cache_count >= (CACHE_SLOTS * 3u) / 4u) ui_font_cache_reset();
+    }
 
-    uint32_t off = g_arena_used;
-    uint8_t *alpha_buf = g_arena + off;
-    g_arena_used += need;
+    uint8_t bank = g_active_bank;
+    uint32_t off = g_bank_used[bank];
+    uint8_t *alpha_buf = g_arena[bank] + off;
+    g_bank_used[bank] += need;
 
+    float cutoff = sr + 0.55f;
+    float cutoff_d2 = cutoff * cutoff;
     for (int py = 0; py < bh; py++) {
         float fy = (float)(y0 + py) + 0.5f;
         for (int px = 0; px < bw; px++) {
             float fx = (float)(x0 + px) + 0.5f;
             float min_sd = 1e9f;
             if (nsegs > 0) {
-                float min_d2 = 1e18f;
+                float min_d2 = cutoff_d2;
                 for (int i = 0; i < nsegs; i++) {
-                    float d2 = dist_sq_seg(fx, fy, &segs[i]);
+                    const Seg2 *s = &segs[i];
+                    if (fx < s->minx - cutoff || fx > s->maxx + cutoff ||
+                            fy < s->miny - cutoff || fy > s->maxy + cutoff) continue;
+                    float d2 = dist_sq_seg(fx, fy, s);
                     if (d2 < min_d2) min_d2 = d2;
                 }
-                min_sd = sqrtf_exact(min_d2) - sr;
+                if (min_d2 < cutoff_d2) min_sd = sqrtf_exact(min_d2) - sr;
             }
             for (int i = 0; i < ndots; i++) {
                 float dx = fx - dots[i].cx;
                 float dy = fy - dots[i].cy;
-                float sd = sqrtf_exact(dx * dx + dy * dy) - dots[i].r;
+                float d2 = dx * dx + dy * dy;
+                float dc = dots[i].r + 0.55f;
+                if (d2 >= dc * dc) continue;
+                float sd = sqrtf_exact(d2) - dots[i].r;
                 if (sd < min_sd) min_sd = sd;
             }
-            float cov = clampf_aa(0.5f - min_sd, 0.0f, 1.0f);
+            float cov = min_sd < 0.5f ? clampf_aa(0.5f - min_sd, 0.0f, 1.0f) : 0.0f;
             alpha_buf[(uint32_t)py * (uint32_t)bw + (uint32_t)px] = (uint8_t)(cov * 255.0f + 0.5f);
         }
     }
@@ -392,8 +459,10 @@ static const CacheEntry *lookup_or_rasterize(char ch, int px_h, UiFontWeight wei
             e->bw = (uint16_t)bw;
             e->bh = (uint16_t)bh;
             e->adv_px = adv_px;
+            e->bank = bank;
             e->used = true;
             g_cache_count++;
+            g_bank_entries[bank]++;
             return e;
         }
     }
@@ -412,7 +481,7 @@ static int char_advance_px(char ch, int px_h, bool tabular) {
 
 static void blit_glyph(UiSurface *dst, int gx, int gy, const CacheEntry *e, UiRgb col, uint8_t alpha) {
     if (!dst || !dst->fb || !e || e->bw == 0 || e->bh == 0 || alpha == 0) return;
-    const uint8_t *src = g_arena + e->offset;
+    const uint8_t *src = g_arena[e->bank] + e->offset;
     int x_base = gx + e->ox;
     int y_base = gy + e->oy;
     int y0 = y_base < 0 ? -y_base : 0;
@@ -510,11 +579,22 @@ void ui_font_draw_wrapped(UiSurface *dst, int x, int y, int max_w, int max_lines
         memcpy(line, text + pos, take);
         line[take] = '\0';
         if (line_i + 1 == max_lines && pos + take < len) {
-            if (take >= 3 && take + 3 < sizeof(line)) {
-                line[take - 2] = '.';
-                line[take - 1] = '.';
+            int ell_w = ui_font_measure("...", px_h, weight, false);
+            int lw = ui_font_measure(line, px_h, weight, false);
+            while (take > 0 && (lw + ell_w > max_w || take + 3 >= sizeof(line))) {
+                take--;
+                lw -= char_advance_px(line[take], px_h, false);
+                line[take] = '\0';
+            }
+            while (take > 0 && line[take - 1] == ' ') {
+                take--;
+                line[take] = '\0';
+            }
+            if (take + 3 < sizeof(line)) {
                 line[take] = '.';
-                line[take + 1] = '\0';
+                line[take + 1] = '.';
+                line[take + 2] = '.';
+                line[take + 3] = '\0';
             }
         }
         if (centered) {

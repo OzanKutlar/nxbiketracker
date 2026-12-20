@@ -191,3 +191,7 @@ class AppIntegrationTests(unittest.TestCase):
         frames = self.run_scenario("debounced-setup-save")
         ui = [f for f in frames if f.startswith("UI ")]
         self.assertIn("main=47", ui[-1])
+
+    def test_volume_levels_scale_pcm_and_play_preview_ticks(self):
+        frames = self.run_scenario("volume-preview-and-scaling")
+        self.assertEqual(self.cues(frames), "CUES n=3 seq=TTT")
