@@ -188,12 +188,42 @@ int main(int argc, char **argv) {
     snap(fb, dir, "06f_countdown", &vm);
     vm.workout = &w;
 
+    IrCamera test = {.running = true, .mode = IR_IMAGE, .selected = true,
+                     .id = HidNpadIdType_Handheld, .fps = 25, .started_ms = vm.now_ms};
+    vm.camera = &test;
+    RidePulse saved_pulse = w.pulse;
+    w.pulse = (RidePulse){.next_ms = 480000};
+    snap(fb, dir, "06g_placement", &vm);
+    test.reading.samples = 30;
+    test.reading.status = HR_WAIT;
+    test.quality = IR_DARK;
+    snap(fb, dir, "06h_dark", &vm);
+    test.reading.raw = 253;
+    test.quality = IR_CLIPPED;
+    snap(fb, dir, "06i_bright", &vm);
+    test.reading.raw = 104;
+    test.quality = IR_MOTION;
+    snap(fb, dir, "06j_motion", &vm);
+    test.quality = IR_FLAT;
+    snap(fb, dir, "06k_weak", &vm);
+    test.quality = IR_SLOW;
+    snap(fb, dir, "06l_slow", &vm);
+    test.quality = IR_VARYING;
+    test.reading.status = HR_COLLECT;
+    snap(fb, dir, "06m_collect", &vm);
+    vm.camera = &cam;
+    w.pulse = saved_pulse;
+    w.pulse.accepted_ms = w.total_active_ms - 60000;
     cam.running = true;
     cam.quality = IR_VARYING;
     cam.reading.status = HR_STEADY;
     snap(fb, dir, "06b_tracker_pulse", &vm);
     cam.running = false;
     cam.reading.status = HR_OK;
+    w.pulse = saved_pulse;
+    cam.reading.bpm = w.pulse.bpm;
+    cam.reading.last_ms = vm.now_ms;
+    snap(fb, dir, "06n_release", &vm);
 
     workout_open_event(&w, vm.now_ms);
     vm.now_ms += 2500;

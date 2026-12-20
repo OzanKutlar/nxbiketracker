@@ -2094,18 +2094,107 @@ static void draw_light_map(Canvas *c, const IrCamera *cam) {
     ui_font_draw_centered(c, 1151, 208, "IR LIGHT", 13, UI_FONT_BOLD, COL_MUTED, 235, false);
 }
 
-static const char *pulse_status(const IrCamera *cam, const HeartReading *h) {
-    if (!cam || h->status == HR_OK || (!cam->running && h->status != HR_TIMEOUT))
-        return heart_message(h->status);
-    switch (cam->quality) {
-    case IR_CLIPPED: return "Too bright - shift your fingertip";
-    case IR_DARK: return "Cover IR window - check finger position";
-    case IR_SLOW: return "Too few frames for a pulse";
-    case IR_FLAT: return "No change in IR light";
-    case IR_MOTION: return "Cover the window and hold still";
-    default: return heart_message(h->status);
+// The camera can measure reflected light and variation, but not thumb pressure
+// or which direction a finger should move. Give one correction at a time.
+typedef struct {
+    const char *title;
+    const char *detail;
+    Rgb color;
+    bool show_pad;
+} ThumbHint;
+
+static ThumbHint thumb_hint(const IrCamera *cam) {
+    const ThumbHint locate = {"Cover the dark window", "Rest your thumb pad flat on it. Use light pressure.", COL_SKY, false};
+    if (!cam) return locate;
+    const HeartReading *h = &cam->reading;
+    if (!cam->running) {
+        if (h->status == HR_OK)
+            return (ThumbHint){"Lift your thumb", "Pulse recorded. You can let go now.", COL_MINT, false};
+        return locate;
+    }
+    if (!h->samples) {
+        if (h->status == HR_LOOKING)
+            return (ThumbHint){"Finding the right Joy-Con", "Keep the controller connected.", COL_SKY, false};
+        return locate;
+    }
+    if (cam->quality == IR_SLOW)
+        return (ThumbHint){"Camera is slow", "Keep still. If this persists, stop and retry.", COL_AMBER, true};
+    if (cam->quality == IR_DARK || h->raw < 5.0f)
+        return (ThumbHint){"Center your thumb pad", "Cover the whole window lightly. No need to press harder.", COL_AMBER, false};
+    if (cam->quality == IR_CLIPPED || h->raw > 245.0f || cam->clipped_pct > 70)
+        return (ThumbHint){"Ease off slightly", "Too bright. Keep the window covered with a light touch.", COL_AMBER, true};
+    if (cam->quality == IR_MOTION)
+        return (ThumbHint){"Keep your hand still", "Rest your thumb in place. Avoid sliding or squeezing.", COL_AMBER, true};
+    if (cam->quality == IR_FLAT || h->status == HR_WEAK)
+        return (ThumbHint){"Shift your thumb slightly", "Weak signal. Move once, then hold still with a light touch.", COL_AMBER, false};
+    if (h->status == HR_STEADY)
+        return (ThumbHint){"Pulse found. Hold still", "Keep the same light touch until your BPM appears.", COL_MINT, true};
+    if (h->status == HR_COLLECT || cam->quality == IR_VARYING)
+        return (ThumbHint){"Hold still", "Reading the signal. Keep the same light touch.", COL_MINT, true};
+    return locate;
+}
+
+// Front silhouette and an enlarged view of the bottom edge. The lit outline
+// surrounds the window even when the thumb overlaps it.
+static void draw_thumb_guide(Canvas *c, int x, int y, ThumbHint hint, uint64_t now) {
+    const Rgb skin = {254, 185, 136};
+    const Rgb nail = {255, 223, 191};
+    fill_round_rect(c,x,y,36,76,16,COL_RED,255);
+    fill_rect(c,x,y,11,76,COL_RED,255);
+    fill_round_rect(c,x-3,y+2,4,71,2,COL_DIM,230);
+    draw_plus_icon(c,x+8,y+9,7,COL_HEADER,255);
+    for (int i=0; i<4; ++i)
+        fill_circle_aa(c,x+19+7*cos_rad_ui(i*HALF_PI_UI),y+25+7*sin_rad_ui(i*HALF_PI_UI),3,COL_HEADER,255);
+    fill_circle_aa(c,x+18,y+47,8,COL_HEADER,255);
+    fill_circle_aa(c,x+18,y+47,5,COL_BTN,255);
+    fill_circle_aa(c,x+9,y+61,3,COL_HEADER,225);
+    fill_round_rect(c,x+6,y+70,24,7,3,COL_HEADER,255);
+    stroke_round_rect(c,x+3,y+67,30,13,5,2,hint.color,255);
+    draw_line_aa(c,x+34,y+73,x+52,y+73,1,hint.color,225);
+    draw_line_aa(c,x+52,y+73,x+76,y+30,1,hint.color,225);
+    fill_round_rect(c,x+62,y+2,96,32,16,COL_RED,255);
+    fill_round_rect(c,x+77,y+7,66,22,10,COL_HEADER,255);
+    fill_round_rect(c,x+85,y+11,38,3,1.5f,COL_BLUE_LIGHT,100);
+    float wave = 0.5f + 0.5f*sin_rad_ui((now%1200)*TWO_PI_UI/1200.0f);
+    int tip = y + (hint.show_pad ? 20 : 34 + (int)(5*wave));
+    fill_round_rect(c,x+86,tip,48,40,20,skin,255);
+    fill_rect(c,x+86,tip+20,48,y+80-tip-20,skin,255);
+    fill_round_rect(c,x+94,tip+6,32,26,11,nail,255);
+    stroke_round_rect(c,x+74,y+4,72,28,12,3,hint.color,255);
+    if (!hint.show_pad) {
+        draw_line_aa(c,x+104,y+36,x+110,y+30,1.7f,hint.color,255);
+        draw_line_aa(c,x+116,y+36,x+110,y+30,1.7f,hint.color,255);
     }
 }
+
+static bool show_pulse_guide(Canvas *c, const UiViewModel *vm) {
+    const WorkoutState *w = vm->workout;
+    const IrCamera *cam = vm->camera;
+    if (!w->settings.profile.enabled || !cam || w->is_paused || w->is_event_active) return false;
+    const RidePulse *p = &w->pulse;
+    bool success = cam->reading.status == HR_OK && p->readings &&
+                   w->total_active_ms >= p->accepted_ms && w->total_active_ms - p->accepted_ms < 4000 &&
+                   vm->now_ms >= cam->reading.last_ms && vm->now_ms - cam->reading.last_ms < 4000;
+    if (!cam->running && !success) return false;
+    ThumbHint hint = thumb_hint(cam);
+    fill_round_rect(c,218,378,844,102,18,COL_HEADER,255);
+    stroke_round_rect(c,218,378,844,102,18,2,hint.color,225);
+    if (success) {
+        fill_circle_aa(c,322,429,33,COL_AQUA,255);
+        draw_check_icon(c,322,429,32,COL_HEADER,255);
+    } else {
+        draw_thumb_guide(c,240,388,hint,vm->now_ms);
+    }
+    fill_rect(c,417,392,1,74,COL_WHITE,55);
+    ui_font_draw(c,438,389,success ? "PULSE CHECK COMPLETE" : "RIGHT JOY-CON   /   BOTTOM EDGE",
+                 15,UI_FONT_BOLD,hint.color,255,590,false);
+    ui_font_draw(c,438,411,hint.title,28,UI_FONT_BOLD,COL_WHITE,255,600,false);
+    char result[64];
+    if (success) snprintf(result,sizeof(result),"Estimated pulse   /   %u BPM",(unsigned)p->bpm);
+    ui_font_draw(c,438,449,success ? result : hint.detail,19,UI_FONT_SEMIBOLD,COL_MUTED,255,602,false);
+    return true;
+}
+
 
 static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
     draw_profile(c, vm, anim);
@@ -2119,7 +2208,7 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         char controller[24] = "Handheld";
         if (cam->id != HidNpadIdType_Handheld)
             snprintf(controller, sizeof(controller), "Player %u", (unsigned)cam->id + 1u);
-        const char *mode = cam->mode == IR_IMAGE ? "Image - dim" : "Camera setup";
+        const char *mode = cam->mode == IR_IMAGE ? "Adaptive IR" : "Camera setup";
         snprintf(route, sizeof(route), "IR TEST  /  %s  /  %s", controller, mode);
     }
     int rw = ui_font_measure(route, 15, UI_FONT_SEMIBOLD, false) + 28;
@@ -2142,7 +2231,9 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
     Rgb tone = h->status == HR_OK ? COL_MINT :
                h->status == HR_WEAK || h->status >= HR_UNAVAILABLE ? COL_AMBER : COL_SKY;
     if (cam && cam->running && cam->quality >= IR_FLAT) tone = COL_AMBER;
-    const char *status_line = pulse_status(cam, h);
+    ThumbHint guidance = thumb_hint(cam);
+    const char *status_line = cam && cam->running ? guidance.title : heart_message(h->status);
+    if (cam && cam->running) tone = guidance.color;
     char zone_status[96];
     HeartZoneRange z2;
     if (h->status == HR_OK && heart_zone2_range(&vm->workout->settings.profile, &z2)) {
@@ -2180,38 +2271,28 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         fill_round_rect(c, 1116, 434, 102, 26, 13.0f, COL_SKY, 32);
         ui_font_draw_centered(c, 1167, 440, text, 15, UI_FONT_BOLD, COL_SKY, 255, true);
     }
-    const char *help = "Rest your thumb lightly over the dark window at the bottom of the right Joy-Con and hold still.";
-    if (h->status == HR_OK)
-        help = "The graph shows the last four seconds of filtered IR light. Press A to take another reading.";
+    const char *help = guidance.detail;
+    if (h->status == HR_IDLE || h->status == HR_CANCELLED)
+        help = "Find the dark window on the bottom edge of the right Joy-Con. Rest your thumb pad lightly across it.";
+    else if (h->status == HR_OK)
+        help = "Lift your thumb now. Press A to take another reading.";
     else if (h->status == HR_FIRMWARE)
         help = "Update the Joy-Con in System Settings, then retry the test.";
     else if (h->status == HR_NO_FRAMES || h->status == HR_STALLED || h->status == HR_ERROR)
-        help = "Retry with A. If it fails again, note the controller and mode above, the frame count and any IR error code.";
+        help = "Retry with A. If it fails again, note the controller, mode, frame count and IR error code.";
     else if (h->status == HR_UNAVAILABLE || h->status == HR_DISCONNECTED)
-        help = "Check Change Grip/Order or attach the right Joy-Con, then press A to retry.";
+        help = "Connect the right Joy-Con, then press A to retry.";
     else if (h->status == HR_UNSUPPORTED)
         help = "Try a right Joy-Con with an IR Motion Camera.";
-    else if (cam && cam->mode == IR_IMAGE && (cam->running || h->status == HR_TIMEOUT)) {
-        if (cam->quality == IR_CLIPPED || cam->quality == IR_FLAT)
-            help = "Ease off the window and shift your thumb slightly. Amber blocks indicate very bright areas. Hold still once the level varies.";
-        else if (cam->quality == IR_DARK)
-            help = "Place the pad of your thumb lightly over the window. The flatline will start beating until BPM is locked.";
-        else if (cam->quality == IR_SLOW)
-            help = "The camera is updating too slowly. Press A to retry.";
-        else help = "Keep your thumb still with light contact. Checks run continuously until a steady heartbeat pattern locks your BPM.";
+    else if (h->status == HR_TIMEOUT)
+        help = "Recenter your thumb pad and press A to retry.";
+    fill_round_rect(c,690,465,536,101,12,COL_HEADER,255);
+    if (h->status == HR_OK) {
+        draw_check_icon(c,779,515,40,COL_MINT,255);
+    } else {
+        draw_thumb_guide(c,703,475,guidance,cam && cam->running ? vm->now_ms : 0);
     }
-    group_box(c, 694, 474, 526, 86);
-    // Front view of the right controller with its bottom IR window highlighted.
-    fill_round_rect(c,710,482,34,64,14,COL_RED,255);
-    fill_rect(c,710,482,10,64,COL_RED,255);
-    for (int i=0;i<4;++i)
-        fill_circle_aa(c,727+6*cos_rad_ui(i*HALF_PI_UI),500+6*sin_rad_ui(i*HALF_PI_UI),2.5f,COL_HEADER,255);
-    fill_circle_aa(c,727,522,7,COL_HEADER,255);
-    fill_circle_aa(c,727,522,4,COL_BTN,255);
-    fill_round_rect(c,716,539,21,8,4,COL_HEADER,255);
-    float ping = cam && cam->running ? 0.5f+0.5f*sin_rad_ui((vm->now_ms%1000)*0.006283185f) : 0;
-    stroke_round_rect(c,712,535,29,16,8,2,COL_AMBER,(uint8_t)(255-110*ping));
-    ui_font_draw_wrapped(c,760,485,448,3,22,help,16,UI_FONT_REGULAR,COL_WHITE,245,false);
+    ui_font_draw_wrapped(c,875,475,338,4,21,help,16,UI_FONT_SEMIBOLD,COL_WHITE,255,false);
     if (cam && cam->running) {
         action_icon(c, HEART_STOP_X, SUB_BTN_Y, HEART_STOP_W, SUB_BTN_H, ICON_STOP, "Stop test", COL_DANGER, 19);
     } else {
@@ -3221,29 +3302,19 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *
     if (wave_a > 2) {
         const HeartReading *hr = cam ? &cam->reading : NULL;
         draw_pulse_wave(c, 46, 68, 348, 80, hr, cam, wave_a, wave_a);
-        const char *cap = "Place finger on IR window";
-        Rgb cap_col = COL_SKY;
-        if (cam && !cam->running && hr->status == HR_OK) {
-            cap = "Pulse detected!";
-            cap_col = COL_MINT;
-        } else if (cam && cam->running && hr->samples) {
-            if (cam->quality == IR_DARK) { cap = "Place finger on IR window"; cap_col = COL_SKY; }
-            else if (cam->quality == IR_CLIPPED) { cap = "Too bright - ease finger"; cap_col = COL_AMBER; }
-            else if (cam->quality == IR_FLAT) { cap = "Hold steady - no pulse yet"; cap_col = COL_AMBER; }
-            else if (cam->quality == IR_MOTION) { cap = "Hold still to measure"; cap_col = COL_AMBER; }
-            else if (cam->quality == IR_SLOW) { cap = "Slow IR frames..."; cap_col = COL_AMBER; }
-            else if (hr->status == HR_STEADY) { cap = "Locking BPM..."; cap_col = COL_MINT; }
-            else { cap = "Reading heartbeat..."; cap_col = COL_TEAL; }
+        char last[72] = "Live IR signal";
+        if (p->readings && w->total_active_ms >= p->accepted_ms) {
+            unsigned ago = (unsigned)((w->total_active_ms - p->accepted_ms) / 1000);
+            snprintf(last,sizeof(last),"Last check   %u BPM   /   %us ago", (unsigned)p->bpm,ago);
         }
-        ui_font_draw_centered(c, 220, 154, cap, 14, UI_FONT_SEMIBOLD, cap_col,
-                              scale_alpha(245, wave_a), false);
+        ui_font_draw_centered(c,220,153,last,16,UI_FONT_SEMIBOLD,COL_MUTED,wave_a,false);
     }
 
     // Frosted right Calories telemetry card
     fill_round_rect(c, 876, 62, 368, 114, 14.0f, COL_BLACK, 82);
     stroke_round_rect(c, 876, 62, 368, 114, 14.0f, 1, COL_WHITE, 42);
     if (p->covered_ms) snprintf(kcal, sizeof(kcal), "%.1f kcal", p->kcal);
-    const char *rate = "Estimate paused";
+    const char *rate = p->readings ? "Estimate paused" : "Waiting for pulse";
     if (!calories_ready(&w->settings.profile)) rate = "Complete profile for kcal";
     else if (fresh && p->kcal_per_min > 0 && !w->is_paused) {
         snprintf(detail, sizeof(detail), "Est. %.1f kcal/min", p->kcal_per_min);
@@ -3260,15 +3331,13 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *
     if (w->is_paused || !cam) return;
     bool reading = cam->running;
     char line[164];
-    if (reading && !cam->reading.samples) {
-        snprintf(line, sizeof(line), "%s   /   Skip (ZL)", heart_message(cam->reading.status));
-    } else if (reading) {
-        snprintf(line, sizeof(line), "Right Joy-Con IR   /   %s   /   Skip (ZL)",
-                 pulse_status(cam, &cam->reading));
+    if (reading) {
+        snprintf(line,sizeof(line),"Ride timer running     /     ZL or tap here to skip this check");
     } else {
         unsigned next = p->next_ms > w->total_active_ms ? (unsigned)((p->next_ms - w->total_active_ms + 999) / 1000) : 0;
-        snprintf(line, sizeof(line), "%s   /   Next check in %us   /   Check now (ZL)",
-                 (!fresh && cam->reading.status == HR_OK) ? "Reading expired" : pulse_status(cam, &cam->reading), next);
+        const char *status = heart_message(cam->reading.status);
+        if (cam->reading.status == HR_OK) status = fresh ? "Pulse recorded" : "Reading expired";
+        snprintf(line,sizeof(line),"%s   /   Next check in %us   /   Check now (ZL)",status,next);
     }
     fill_round_rect(c, 60, HEART_BAR_Y, 1160, HEART_BAR_H, 14.0f, reading ? COL_HEADER : COL_BLACK, reading ? 232 : 95);
     stroke_round_rect(c, 60, HEART_BAR_Y, 1160, HEART_BAR_H, 14.0f, 1, reading ? COL_SKY : COL_WHITE, reading ? 140 : 40);
@@ -3373,38 +3442,40 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
         fill_circle_aa(c, (float)(460 + pfill - 3), 367.5f, 3.5f, COL_WHITE, 215);
     }
 
-    // Coaching Cue Pill
-    const char *cue = w->is_paused ? "Press A or tap Resume to continue" :
-                      phase ? workout_phase_cue(phase->type) : "";
-    int cue_w = ui_font_measure(cue, 19, UI_FONT_SEMIBOLD, false) + 56;
-    if (cue_w > 1120) cue_w = 1120;
-    fill_round_rect(c, 640 - cue_w / 2, 384, cue_w, 48, 24.0f, COL_BLACK, 96);
-    stroke_round_rect(c, 640 - cue_w / 2, 384, cue_w, 48, 24.0f, 1, COL_WHITE, 56);
-    fill_circle_aa(c, (float)(640 - cue_w / 2 + 18), 408.0f, 4.5f, ph_col, 240);
-    ui_font_draw_centered(c, 640 + 6, 399, cue, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    if (!show_pulse_guide(c, vm)) {
+        // Coaching Cue Pill
+        const char *cue = w->is_paused ? "Press A or tap Resume to continue" :
+                          phase ? workout_phase_cue(phase->type) : "";
+        int cue_w = ui_font_measure(cue, 19, UI_FONT_SEMIBOLD, false) + 56;
+        if (cue_w > 1120) cue_w = 1120;
+        fill_round_rect(c, 640 - cue_w / 2, 384, cue_w, 48, 24.0f, COL_BLACK, 96);
+        stroke_round_rect(c, 640 - cue_w / 2, 384, cue_w, 48, 24.0f, 1, COL_WHITE, 56);
+        fill_circle_aa(c, (float)(640 - cue_w / 2 + 18), 408.0f, 4.5f, ph_col, 240);
+        ui_font_draw_centered(c, 640 + 6, 399, cue, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
 
-    // Structured stage / next-up / quests metadata pills
-    char pills[3][48];
-    unsigned npills = 0;
-    if (phase && w->settings.mode == WORKOUT_MODE_INTERVALS && workout_is_main_phase(phase->type))
-        snprintf(pills[npills++], 48, "Set %u / %u", (unsigned)phase->set_num, (unsigned)w->total_sets);
-    else snprintf(pills[npills++], 48, "Stage %u / %u", (unsigned)w->phase_index + 1, (unsigned)w->phase_count);
-    if (w->phase_index + 1 < w->phase_count)
-        snprintf(pills[npills++], 48, "Next: %s", workout_phase_label(w->phases[w->phase_index + 1].type));
-    if (w->session_events_enabled)
-        snprintf(pills[npills++], 48, "%u %s done", (unsigned)w->completed_event_count,
-                 w->completed_event_count == 1 ? "quest" : "quests");
-    int pw[3], total_pw = 0;
-    for (unsigned i = 0; i < npills; ++i) {
-        pw[i] = ui_font_measure(pills[i], 16, UI_FONT_SEMIBOLD, false) + 30;
-        total_pw += pw[i] + (i > 0 ? 12 : 0);
-    }
-    int px0 = 640 - total_pw / 2;
-    for (unsigned i = 0; i < npills; ++i) {
-        fill_round_rect(c, px0, 448, pw[i], 30, 15.0f, COL_BLACK, 72);
-        stroke_round_rect(c, px0, 448, pw[i], 30, 15.0f, 1, COL_WHITE, 38);
-        ui_font_draw_centered(c, px0 + pw[i] / 2, 456, pills[i], 16, UI_FONT_SEMIBOLD, COL_WHITE, 238, false);
-        px0 += pw[i] + 12;
+        // Structured stage / next-up / quests metadata pills
+        char pills[3][48];
+        unsigned npills = 0;
+        if (phase && w->settings.mode == WORKOUT_MODE_INTERVALS && workout_is_main_phase(phase->type))
+            snprintf(pills[npills++], 48, "Set %u / %u", (unsigned)phase->set_num, (unsigned)w->total_sets);
+        else snprintf(pills[npills++], 48, "Stage %u / %u", (unsigned)w->phase_index + 1, (unsigned)w->phase_count);
+        if (w->phase_index + 1 < w->phase_count)
+            snprintf(pills[npills++], 48, "Next: %s", workout_phase_label(w->phases[w->phase_index + 1].type));
+        if (w->session_events_enabled)
+            snprintf(pills[npills++], 48, "%u %s done", (unsigned)w->completed_event_count,
+                     w->completed_event_count == 1 ? "quest" : "quests");
+        int pw[3], total_pw = 0;
+        for (unsigned i = 0; i < npills; ++i) {
+            pw[i] = ui_font_measure(pills[i], 16, UI_FONT_SEMIBOLD, false) + 30;
+            total_pw += pw[i] + (i > 0 ? 12 : 0);
+        }
+        int px0 = 640 - total_pw / 2;
+        for (unsigned i = 0; i < npills; ++i) {
+            fill_round_rect(c, px0, 448, pw[i], 30, 15.0f, COL_BLACK, 72);
+            stroke_round_rect(c, px0, 448, pw[i], 30, 15.0f, 1, COL_WHITE, 38);
+            ui_font_draw_centered(c, px0 + pw[i] / 2, 456, pills[i], 16, UI_FONT_SEMIBOLD, COL_WHITE, 238, false);
+            px0 += pw[i] + 12;
+        }
     }
 
     // Shared geometry keeps controller actions and touchscreen controls in sync.
@@ -4127,6 +4198,10 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
         if (s->profile.enabled) {
             const RidePulse *p = &w->pulse;
             h = hash_u64(h, p->readings);
+            if (p->readings && vm->camera && vm->camera->reading.status == HR_OK) {
+                uint64_t last = vm->camera->reading.last_ms;
+                h = hash_u64(h, vm->now_ms >= last && vm->now_ms - last < 4000);
+            }
             h = hash_u64(h, p->bpm);
             h = hash_u64(h, p->peak_bpm);
             h = hash_u64(h, pulse_summary(p).mean_bpm);

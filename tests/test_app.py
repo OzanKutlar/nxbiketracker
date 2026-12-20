@@ -64,12 +64,19 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertEqual(len(lines), 1, frames)
         return lines[0]
 
+    def test_placement_adjustment_lock_and_release_prompts(self):
+        self.assertEqual(self.run_scenario("guide"), ["guide OK"])
+
     def test_animation_timing_reversal_reset_and_framebuffer_stride(self):
         self.assertEqual(self.run_scenario("motion"), ["motion OK"])
 
     def test_controller_reaches_last_quest_edits_deletes_and_restores_it(self):
         frames = self.run_scenario("quest-cursor")
         self.assertIn("scr=0", [f for f in frames if f.startswith("UI ")][-1])
+
+    def test_idle_reporting_and_retry_when_display_services_reject_requests(self):
+        frames = self.run_scenario("display-fallback")
+        self.assertTrue(any("scr=3" in f for f in frames))
 
     def test_touch_targets_match_visible_controls(self):
         self.assertEqual(self.run_scenario("targets"), ["targets OK"])

@@ -21,6 +21,7 @@
 
 enum {
     BATTERY_POLL_MS = 5000,
+    DISPLAY_REFRESH_MS = 10000,
     FRAME_ACTIVE_MS = 16,
     FRAME_IDLE_MS = 32,
     REPEAT_DELAY_MS = 320,
@@ -34,6 +35,10 @@ typedef struct {
     bool lbl_ready;
     bool off;
     bool backlight_off;
+    uint64_t retry_backlight_ms;
+    bool sleep_blocked, display_held, warned;
+    bool last_ride, last_visible;
+    uint64_t next_refresh_ms;
 } ScreenControl;
 
 typedef struct {
@@ -73,7 +78,7 @@ typedef struct {
     uint16_t draft_time_goal_min;
     uint16_t draft_kcal_goal;
     char modal_error[96];
-    bool screen_off, auto_sleep_disabled, touch_down;
+    bool screen_off, touch_down;
     bool profile_dirty, settings_dirty, exit_confirm_pending, was_focused;
     bool psm_ready, sound_ready, haptics_ready;
     bool has_battery, charging;
@@ -97,16 +102,49 @@ static uint64_t current_epoch_sec(void) {
 }
 
 static void backlight_set(ScreenControl *sc, bool turn_off) {
-    if (sc->backlight_off == turn_off) return;
-    sc->backlight_off = turn_off;
-    if (!sc->lbl_ready) return;
-    if (turn_off) (void)lblSwitchBacklightOff(0);
-    else (void)lblSwitchBacklightOn(0);
+    if (!sc->lbl_ready || sc->backlight_off == turn_off) return;
+    uint64_t now = milliseconds();
+    if (now < sc->retry_backlight_ms) return;
+    Result rc = turn_off ? lblSwitchBacklightOff(0) : lblSwitchBacklightOn(0);
+    if (R_SUCCEEDED(rc)) {
+        sc->backlight_off = turn_off;
+        sc->retry_backlight_ms = 0;
+    } else {
+        sc->retry_backlight_ms = now + 500;
+    }
 }
 
 static void app_set_toast(App *app, uint64_t now_ms, const char *msg) {
     snprintf(app->toast, sizeof(app->toast), "%s", msg ? msg : "");
     app->toast_until_ms = now_ms + TOAST_DURATION_MS;
+}
+
+// Sleep and dimming are separate. Keep the clock alive during deliberate
+// screen-off, but only protect a visible display in the foreground.
+static void update_display(App *app, uint64_t now, bool focused, bool exiting) {
+    ScreenControl *sc = &app->screen;
+    bool ride = !exiting && focused && app->workout.is_running;
+    bool visible = !exiting && focused &&
+        ((ride && !app->screen_off) ||
+         (app->workout.screen == SCREEN_HEARTBEAT && app->camera.running));
+    bool changed = ride != sc->last_ride || visible != sc->last_visible;
+    if (!exiting && !changed && now < sc->next_refresh_ms) return;
+    sc->last_ride = ride;
+    sc->last_visible = visible;
+    sc->next_refresh_ms = now + DISPLAY_REFRESH_MS;
+
+    // Cache only successful calls. Retry rejected requests on the next refresh.
+    if (ride != sc->sleep_blocked && R_SUCCEEDED(appletSetAutoSleepDisabled(ride)))
+        sc->sleep_blocked = ride;
+    if (visible != sc->display_held && R_SUCCEEDED(appletSetMediaPlaybackState(visible)))
+        sc->display_held = visible;
+
+    // Refresh the idle timer immediately on wake and periodically while riding.
+    // This also covers applet modes that reject the playback state request.
+    bool protected = !visible || R_SUCCEEDED(appletReportUserIsActive()) || sc->display_held;
+    if (!protected && !sc->warned)
+        app_set_toast(app, now, "Screen may dim. Keep-awake request failed.");
+    sc->warned = !protected;
 }
 
 static bool setup_focus_enabled(const WorkoutState *w, unsigned focus) {
@@ -1531,11 +1569,7 @@ int app_run(void) {
 
         if (app->toast[0] != '\0' && now_ms >= app->toast_until_ms) app->toast[0] = '\0';
 
-        bool want_no_sleep = app->workout.is_running;
-        if (want_no_sleep != app->auto_sleep_disabled) {
-            (void)appletSetAutoSleepDisabled(want_no_sleep);
-            app->auto_sleep_disabled = want_no_sleep;
-        }
+        update_display(app, now_ms, focused, false);
 
         if (app->psm_ready && now_ms >= app->next_battery_poll) {
             u32 pct = 0;
@@ -1556,10 +1590,8 @@ int app_run(void) {
                 }
                 backlight_set(&app->screen, true);
             } else {
-                if (app->screen.off) {
-                    app->screen.off = false;
-                    backlight_set(&app->screen, false);
-                }
+                app->screen.off = false;
+                backlight_set(&app->screen, false);
                 UiViewModel vm = make_view_model(app, now_ms, epoch_sec);
                 (void)ui_draw(&app->ui, &vm);
             }
@@ -1583,6 +1615,7 @@ int app_run(void) {
     }
 
     ir_cancel(&app->camera);
+    app->screen.retry_backlight_ms = 0;
     backlight_set(&app->screen, false);
     if (app->workout.is_running) {
         workout_save_interrupted(&app->workout, current_epoch_sec());
@@ -1593,7 +1626,9 @@ int app_run(void) {
     }
     app_persist_profile(app, milliseconds());
     app_flush_settings(app, milliseconds());
-    if (app->auto_sleep_disabled) (void)appletSetAutoSleepDisabled(false);
+    update_display(app, milliseconds(), false, true);
+    if (app->screen.display_held || app->screen.sleep_blocked)
+        update_display(app, milliseconds(), false, true);
     if (app->haptics_ready) haptics_exit();
     if (app->sound_ready) sound_exit();
     if (app->psm_ready) psmExit();

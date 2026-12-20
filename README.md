@@ -13,7 +13,7 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
   - `settings.ini` — remembers your workout configuration and sound setting
   - `events.txt` — plain text list of custom side-quests (one per line)
   - `history.csv` — last 50 completed rides with rolling 7-day active minutes
-- **Auto-Sleep Protection**: Keeps the Switch screen awake while a ride is active and restores auto-sleep and backlight automatically on completion or exit.
+- **Ride display** requests protection against automatic dimming and sleep during a foreground ride, including pauses and quests, and during an active camera test. The app refreshes the idle timer every ten seconds. X still turns off the ride display on purpose. The app releases its display requests on focus loss, completion or exit.
 
 ## Interface
 
@@ -43,14 +43,14 @@ Select **Heartbeat** below **Recent Rides** in Setup. You can test without a pro
 
 1. Press **A** or tap **Start test**. The app checks handheld mode first, then player slots 1 through 8 for a Joy-Con pair or right Joy-Con. Menu controls still use handheld or player one.
 2. Rest the pad of your thumb lightly over the dark window on the bottom of the right Joy-Con and keep it still.
-3. The sensor always runs in **Image - dim** mode, capturing 20 by 15 grayscale frames with dim IR illumination, low gain, and short exposure, then averaging all pixels in memory.
-4. Each square in the light map represents six pixels. Amber squares are very bright. **Near white** shows the share of individual pixels at or above 250 out of 255. If most squares are amber, ease pressure and move your thumb slightly. For a dark image, center your thumb on the window. Watch for a change in IR level when lifting and replacing it.
+3. The sensor captures 20 by 15 grayscale frames in memory. The app adjusts exposure for sustained dark or bright readings. It can detect changes in reflected light, but it cannot measure thumb pressure.
+4. Each square in the light map represents six pixels. Amber squares are very bright. **Near white** shows the share of individual pixels at or above 250 out of 255. If the image is too bright, ease off while keeping the window covered. If it is dark, center your thumb pad across the entire window. For a weak signal, shift slightly once, then hold still. Avoid squeezing.
 5. The graph fades in as a flatline, starts moving immediately as your thumb covers the window, and shows up to four seconds of filtered IR variation. A moving line can come from light or motion; BPM requires a steady repeating pattern. Hold still until your BPM locks—checks run continuously while your thumb is on the sensor with no 15-second cutoff.
 6. If the test fails with a hardware or stream error, note the controller, mode, IR level, frames per second, near-white percentage and any error code. A frame count stuck at zero indicates a camera startup problem. Press **A** to retry or **B** to leave. Test readings are discarded.
 
 Use Up/Down to select a setting and Left/Right or the touchscreen buttons to change it. **Check every minute** is off by default. Choose a formula, age in years and weight in kg to enable calorie estimates. The first adjustment of a blank number shows 30 years or 70 kg as an editable starting point. Verify your entries. Without all three values the app can still track BPM. Changes save on leaving the screen.
 
-**During a ride** the first check starts with the timer, followed by a prompt at each multiple of 60 active seconds. When a check begins, the BPM readout smoothly fades into the live pulse waveform flatline—cover the IR window to see your heartbeat trace rise and fall until BPM locks, then watch it fade back into your detected BPM text. The timer keeps running. Tap the bottom strip or press **ZL** to skip an active check or start a new one. Manual checks do not move the minute marks. Pauses and side-quests stop a scan and freeze active time. A scheduled check wakes a dark screen. Sound follows the existing sound setting.
+**During a ride** the first check starts with the timer, followed by a prompt at each multiple of 60 active seconds. The placement guide below the timer shows the right Joy-Con and a close-up of its bottom edge. Follow the current prompt. The waveform shows changes in reflected light, and any previous BPM is labeled with its age. Wait for **Lift your thumb** before releasing. The timer keeps running. Tap the bottom strip or press **ZL** to skip an active check or start a new one. Manual checks do not move the minute marks. Pauses and side-quests stop a scan and freeze active time. A scheduled check wakes a dark screen. Sound follows the existing sound setting.
 
 A valid pulse sets the estimated rate going forward. No calories are counted before the first reading or more than two active minutes after the last valid one. The summary shows how much ride time was covered. Average BPM is the mean of successful checks. The profile is stored in plain text in `settings.ini`. History version 2 adds tenths of a kcal, covered seconds, average and peak BPM, and number of checks. Existing version 1 rides are read with no pulse data. Older builds cannot read the new history format. No camera images or pulse traces are written to disk.
 
@@ -82,7 +82,7 @@ Run host unit tests (no Switch SDK required):
 ```bash
 python build.py --tests-only
 python build.py --tests-only --sanitize   # with AddressSanitizer + UBSan
-python tools/render_screens.py          # render 26 UI states to build/screenshots/*.ppm
+python tools/render_screens.py          # render 34 UI states to build/screenshots/*.ppm
 ```
 
 Place an optional 256x256 JPEG at `assets/icon.jpg` to override the default Switch Homebrew Menu icon.

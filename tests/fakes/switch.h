@@ -132,6 +132,8 @@ void swkbdClose(SwkbdConfig *c);
 int appletGetFocusState(void);
 bool appletMainLoop(void);
 Result appletSetAutoSleepDisabled(bool disabled);
+Result appletSetMediaPlaybackState(bool active);
+Result appletReportUserIsActive(void);
 
 // Only the IR calls used by ir_camera.c. Device simulation is test-only.
 u32 hidGetNpadStyleSet(HidNpadIdType id);

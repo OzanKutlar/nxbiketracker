@@ -13,7 +13,8 @@ static u64 now_ns;
 static bool lbl_active, psm_active, fb_active, fb_linear, touch_init;
 static bool backlight_on = true;
 static unsigned backlight_off_calls, backlight_on_calls;
-static bool auto_sleep_disabled;
+static bool auto_sleep_disabled, playback_held;
+static unsigned playback_starts, playback_stops, idle_reports, sleep_attempts;
 static unsigned auto_sleep_disable_calls, auto_sleep_enable_calls;
 static u32 *fb_pixels;
 static bool last_frame_all_black;
@@ -47,14 +48,40 @@ int appletGetFocusState(void) {
     return AppletFocusState_InFocus;
 }
 Result appletSetAutoSleepDisabled(bool disabled) {
+    if (disabled && is("display-fallback") && ++sleep_attempts == 1) return 1;
     auto_sleep_disabled = disabled;
     if (disabled) auto_sleep_disable_calls++;
     else auto_sleep_enable_calls++;
     return 0;
 }
 
+Result appletSetMediaPlaybackState(bool active) {
+    if (active) {
+        assert(appletGetFocusState() == AppletFocusState_InFocus);
+        ++playback_starts;
+        if (is("display-fallback")) return 1;
+    } else {
+        assert(playback_held);
+        ++playback_stops;
+    }
+    playback_held = active;
+    return 0;
+}
+
+Result appletReportUserIsActive(void) {
+    assert(appletGetFocusState() == AppletFocusState_InFocus);
+    if (is("display-fallback")) assert(step == 2 || step == 4 || step == 6);
+    if (is("screen-off-wake")) assert(step != 4 && step != 5);
+    ++idle_reports;
+    return 0;
+}
+
 bool appletMainLoop(void) {
     step++;
+    if (is("display-fallback")) {
+        now_ns += 5000000000ULL;
+        return step < 8;
+    }
     if (is("quest-cursor")) {
         now_ns += 200000000ULL;
         return step < 14;
@@ -171,6 +198,7 @@ void padUpdate(PadState *pad) { (void)pad; }
 
 u64 padGetButtonsDown(const PadState *pad) {
     (void)pad;
+    if (is("display-fallback") && step == 2) return HidNpadButton_ZR;
     if (is("quest-cursor")) {
         if (step >= 2 && step <= 8) return HidNpadButton_Down;
         if (step == 9) return HidNpadButton_ZR;
@@ -409,7 +437,13 @@ Result lblSwitchBacklightOff(u64 fade_time) {
     (void)fade_time; assert(lbl_active); backlight_on = false; backlight_off_calls++; return 0;
 }
 Result lblSwitchBacklightOn(u64 fade_time) {
-    (void)fade_time; assert(lbl_active); backlight_on = true; backlight_on_calls++; return 0;
+    (void)fade_time;
+    assert(lbl_active);
+    if (is("screen-off-wake") && step == 6) return 1;
+    backlight_on = true;
+    backlight_on_calls++;
+    if (is("screen-off-wake")) assert(step == 7);
+    return 0;
 }
 
 Result psmInitialize(void) { assert(!psm_active); psm_active = true; return 0; }
@@ -583,6 +617,57 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
                (unsigned)last_frame_hash);
     }
     putchar('\x1e');
+}
+
+static uint32_t guide_pixels(const uint32_t *fb) {
+    uint32_t hash = 0;
+    for (unsigned y = 380; y < 480; ++y)
+        for (unsigned x = 430; x < 1040; ++x)
+            hash = hash * 31u + fb[y*UI_WIDTH+x];
+    return hash;
+}
+
+static void test_thumb_guide(void) {
+    WorkoutState w;
+    workout_init(&w,1);
+    w.settings.profile.enabled = true;
+    assert(workout_start(&w, 1000));
+    IrCamera cam = {.running = true, .mode = IR_IMAGE, .reading = {.status = HR_WAIT}};
+    UiViewModel vm = {.workout = &w, .camera = &cam, .now_ms = 1000};
+    uint32_t *fb = calloc(UI_WIDTH*UI_HEIGHT,sizeof(*fb));
+    assert(fb);
+    static const IrQuality states[] = {
+        IR_SETTLING, IR_DARK, IR_CLIPPED, IR_MOTION, IR_FLAT, IR_SLOW, IR_VARYING
+    };
+    enum { N = sizeof(states)/sizeof(states[0]) };
+    uint32_t seen[N];
+    for (unsigned i = 0; i < N; ++i) {
+        cam.quality = states[i];
+        cam.reading.samples = i;
+        cam.reading.raw = 100;
+        ui_render_to_buffer(fb,UI_WIDTH,UI_HEIGHT,UI_WIDTH,&vm,NULL);
+        seen[i] = guide_pixels(fb);
+        for (unsigned j = 0; j < i; ++j) assert(seen[i] != seen[j]);
+        assert(ui_hit_test(&vm,650,611,NULL) == UI_HIT_RIDE_PULSE);
+    }
+    cam.reading.status = HR_STEADY;
+    ui_render_to_buffer(fb,UI_WIDTH,UI_HEIGHT,UI_WIDTH,&vm,NULL);
+    uint32_t locking = guide_pixels(fb);
+    assert(locking != seen[N-1] && w.pulse.readings == 0);
+    cam.running = false;
+    cam.reading.status = HR_OK;
+    cam.reading.bpm = 120;
+    cam.reading.last_ms = vm.now_ms;
+    assert(pulse_record(&w.pulse,&w.settings.profile,120,w.total_active_ms));
+    ui_render_to_buffer(fb,UI_WIDTH,UI_HEIGHT,UI_WIDTH,&vm,NULL);
+    uint32_t release = guide_pixels(fb);
+    assert(release != locking);
+    vm.now_ms += 4100;
+    ui_render_to_buffer(fb,UI_WIDTH,UI_HEIGHT,UI_WIDTH,&vm,NULL);
+    assert(guide_pixels(fb) != release && w.pulse.readings == 1);
+    assert(w.total_active_ms == 0 && !w.is_paused);
+    free(fb);
+    puts("guide OK");
 }
 
 static void test_motion(void) {
@@ -853,6 +938,7 @@ static void test_ui_targets(void) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     scenario = argv[1];
+    if (is("guide")) { test_thumb_guide(); return 0; }
     if (is("motion")) { test_motion(); return 0; }
     if (is("targets")) { test_ui_targets(); return 0; }
     int rc = app_run();
@@ -861,7 +947,17 @@ int main(int argc, char **argv) {
     assert(!audio_active && !audio_started);
     assert(!rumble_on);
     assert(backlight_on);
-    assert(!auto_sleep_disabled);
+    assert(!auto_sleep_disabled && !playback_held);
+    if (is("display-fallback")) {
+        assert(playback_starts == 3 && playback_stops == 0 && idle_reports == 3);
+        assert(sleep_attempts == 2 && auto_sleep_enable_calls == 1);
+    } else {
+        assert(playback_starts == playback_stops);
+    }
+    if (is("focus-loss-and-plus-guard") || is("screen-off-wake"))
+        assert(playback_starts == 2 && idle_reports >= 2);
+    if (is("pulse-isolation")) assert(playback_starts >= 2);
+    if (is("side-quest-flow") || is("pause-and-end-confirm")) assert(playback_starts == 1);
     if (is("pulse-success")) assert(fake_ir_starts == 1);
     assert(frames > 0);
     if (is("screen-off-wake") || is("touch-screenoff-and-stop-pulse"))
