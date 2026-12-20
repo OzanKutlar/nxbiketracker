@@ -8,14 +8,16 @@ APP_AUTHOR := nxbiketracker
 APP_VERSION := 1.0.0
 PYTHON ?= python3
 
-.PHONY: test clean
+.PHONY: test test-sanitize clean
 test:
 	$(PYTHON) -B -m unittest discover -s tests -v
+test-sanitize:
+	NXBIKETRACKER_SANITIZE=1 $(PYTHON) -B -m unittest discover -s tests -v
 clean:
-	rm -rf $(BUILD) dist $(TARGET).nro $(TARGET).elf $(TARGET).nacp
+	rm -rf $(BUILD) dist $(TARGET).nro $(TARGET).elf $(TARGET).nacp $(TARGET).map
 
 # Host tests and cleanup do not require the Switch SDK.
-ifneq ($(filter-out test clean,$(or $(MAKECMDGOALS),all)),)
+ifneq ($(filter-out test test-sanitize clean,$(or $(MAKECMDGOALS),all)),)
 DEVKITPRO ?= /opt/devkitpro
 TOPDIR ?= $(CURDIR)
 include $(DEVKITPRO)/libnx/switch_rules
@@ -33,8 +35,9 @@ export DEPSDIR := $(CURDIR)/$(BUILD)
 export OFILES := $(notdir $(patsubst %.c,%.o,$(wildcard source/*.c)))
 export INCLUDE := -I$(CURDIR)/include -I$(LIBNX)/include
 export LIBPATHS := -L$(LIBNX)/lib
+APP_ICON := $(if $(wildcard $(CURDIR)/assets/icon.jpg),$(CURDIR)/assets/icon.jpg,$(LIBNX)/default_icon.jpg)
 export LD := $(CC)
-export NROFLAGS := --icon=$(LIBNX)/default_icon.jpg --nacp=$(CURDIR)/$(TARGET).nacp
+export NROFLAGS := --icon=$(APP_ICON) --nacp=$(CURDIR)/$(TARGET).nacp
 .PHONY: all $(BUILD) package
 all: $(BUILD)
 $(BUILD):

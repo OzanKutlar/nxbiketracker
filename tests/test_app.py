@@ -1,5 +1,6 @@
 """End-to-end host tests exercising main.c, ui.c, workout.c, storage.c, and sound.c."""
 
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,15 +17,18 @@ class AppIntegrationTests(unittest.TestCase):
         cls.addClassCleanup(cls.build.cleanup)
         directory = Path(cls.build.name)
         cls.executable = directory / "app"
+        cc = os.environ.get("CC", "cc")
+        san = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"] if os.environ.get("NXBIKETRACKER_SANITIZE") == "1" else []
         flags = [
-            "cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+            cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", *san,
             "-DWORKOUT_UI_TEST_HOOK",
             '-DNXBIKETRACKER_DATA_DIR="test_data"',
             "-I" + str(ROOT / "tests/fakes"),
             "-I" + str(ROOT / "include"),
         ]
         sources = [
-            ("source/main.c", "main.o", ["-Dmain=nxbiketracker_main"]),
+            ("source/app.c", "app.o", []),
+            ("source/sd_io.c", "sd_io.o", []),
             ("source/ui.c", "ui.o", []),
             ("source/ui_font_aa.c", "ui_font_aa.o", []),
             ("source/workout.c", "workout.o", []),

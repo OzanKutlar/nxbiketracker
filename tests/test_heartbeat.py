@@ -1,4 +1,5 @@
 """Build the production sensor, estimator, workout and storage code against fake IR."""
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,8 +14,10 @@ class HeartbeatTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix="nxbike-hr-")
         cls.addClassCleanup(directory.cleanup)
         cls.binary = Path(directory.name) / "heartbeat"
+        cc = os.environ.get("CC", "cc")
+        san = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"] if os.environ.get("NXBIKETRACKER_SANITIZE") == "1" else []
         subprocess.run([
-            "cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Iinclude", "-Itests/fakes",
+            cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", *san, "-Iinclude", "-Itests/fakes",
             "tests/heartbeat.c", "tests/fakes/irs.c", "source/ir_camera.c", "source/heartrate.c",
             "source/calories.c", "source/workout.c", "source/storage.c", "-lm", "-o", str(cls.binary),
         ], cwd=ROOT, check=True)

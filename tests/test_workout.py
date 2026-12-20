@@ -2,6 +2,7 @@
 
 import ftplib
 import io
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,12 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeFTP:
-    def __init__(self, fail_connect=False, files=None):
+    def __init__(self, fail_connect=False, files=None, fail_rename_to=None):
         self.fail_connect = fail_connect
         self.files = dict(files or {})
+        self.fail_rename_to = fail_rename_to
         self.dirs = set()
         self.cwd_path = "/"
         self.closed = False
+        self.retr_calls = 0
 
     def connect(self, ip, port, timeout=10):
         if self.fail_connect:
@@ -50,6 +53,7 @@ class FakeFTP:
         return len(self.files[key])
 
     def retrbinary(self, cmd, cb):
+        self.retr_calls += 1
         name = cmd.split(" ", 1)[1]
         cb(self.files[f"{self.cwd_path}/{name}"])
 
@@ -64,7 +68,12 @@ class FakeFTP:
         del self.files[key]
 
     def rename(self, src, dst):
-        self.files[f"{self.cwd_path}/{dst}"] = self.files.pop(f"{self.cwd_path}/{src}")
+        if self.fail_rename_to and dst == self.fail_rename_to:
+            raise ftplib.error_perm("550 simulated rename error")
+        src_key = f"{self.cwd_path}/{src}"
+        if src_key not in self.files:
+            raise ftplib.error_perm("550 not found")
+        self.files[f"{self.cwd_path}/{dst}"] = self.files.pop(src_key)
 
     def quit(self):
         self.closed = True
@@ -101,11 +110,21 @@ class BuildAndPackageTests(unittest.TestCase):
             self.assertEqual(status1, "Uploaded (new)")
             self.assertEqual(build_runner.load_switch_config(cfg), {"ip": "192.168.1.25", "port": 5000})
 
-            # Capture uploaded bytes so second factory sees them
+            # Cached SHA-256 + matching remote size skips full RETR download
             server = FakeFTP(files={"/switch/nxbiketracker/nxbiketracker.nro": b"NRO0payload"})
             status2 = build_runner.run_deploy(None, None, local=nro, config_path=cfg,
                                               factory=lambda: server, interactive=False)
             self.assertEqual(status2, "Already up to date")
+            self.assertEqual(server.retr_calls, 0)
+
+            # Failed final rename restores the previous .nro from .bak
+            broken = FakeFTP(
+                files={"/switch/nxbiketracker/nxbiketracker.nro": b"OLD-NRO"},
+                fail_rename_to="nxbiketracker.nro",
+            )
+            with self.assertRaises(RuntimeError):
+                build_runner.deploy(b"NEW-PAYLOAD", "192.168.1.25", 5000, factory=lambda: broken)
+            self.assertEqual(broken.files.get("/switch/nxbiketracker/nxbiketracker.nro"), b"OLD-NRO")
 
             # Blank IP skips deploy cleanly
             status3 = build_runner.run_deploy("", 5000, local=nro, config_path=cfg,
@@ -117,15 +136,17 @@ class BuildAndPackageTests(unittest.TestCase):
             root = Path(tmp)
             (root / "nxbiketracker.nro").write_bytes(b"FAKE-NRO")
             (root / "README.md").write_text("# Readme\n", encoding="utf-8")
+            (root / "LICENSE").write_text("MIT\n", encoding="utf-8")
             archive = pkg_tool.create_release_zip("1.0.0", root=root)
             self.assertTrue(archive.is_file())
             with zipfile.ZipFile(archive) as zf:
                 names = set(zf.namelist())
                 self.assertIn("switch/nxbiketracker/nxbiketracker.nro", names)
                 self.assertIn("README.md", names)
+                self.assertIn("LICENSE", names)
 
 
-@unittest.skipUnless(shutil.which("cc"), "requires host C compiler ('cc')")
+@unittest.skipUnless(shutil.which(os.environ.get("CC", "cc")), "requires host C compiler")
 class WorkoutCTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -137,7 +158,9 @@ class WorkoutCTests(unittest.TestCase):
         src = directory / f"{name}.c"
         exe = directory / name
         src.write_text(code, encoding="utf-8")
-        cmd = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I" + str(ROOT / "include"), str(src)]
+        cc = os.environ.get("CC", "cc")
+        san = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer"] if os.environ.get("NXBIKETRACKER_SANITIZE") == "1" else []
+        cmd = [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", *san, "-I" + str(ROOT / "include"), str(src)]
         cmd.extend(str(ROOT / s) for s in extra_sources)
         cmd.extend(["-o", str(exe)])
         subprocess.run(cmd, check=True)

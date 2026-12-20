@@ -1,12 +1,11 @@
 #include <switch.h>
+#include "app.h"
 #include "ui.h"
 #include "workout.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-int nxbiketracker_main(void);
 
 static const char *scenario;
 static unsigned step, frames;
@@ -660,7 +659,7 @@ int main(int argc, char **argv) {
     scenario = argv[1];
     if (is("motion")) { test_motion(); return 0; }
     if (is("targets")) { test_ui_targets(); return 0; }
-    int rc = nxbiketracker_main();
+    int rc = app_run();
     assert(!lbl_active && !psm_active && !fb_active);
     assert(!fake_ir_open && !fake_ir_running);
     assert(!audio_active && !audio_started);

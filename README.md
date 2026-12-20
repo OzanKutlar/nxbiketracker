@@ -7,8 +7,8 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
 - **Zone 2 Steady & Intervals Modes**: Configure main duration (`30m` / `45m` / `60m` / `90m` presets or custom `1-360m`), Easy/Brisk intervals (`0.5-60m`), Warm-up (`0-30m`), and Cooldown (`0-30m`) with live total ride preview.
 - **Random Side-Quests + Built-in Mini-Timer**: Automatically pauses the bike timer during main workout phases (`Light` 15-20m, `Balanced` 10-15m, or `Frequent` 7-10m) with a shuffled non-repeating deck, auto-detected duration mini-timer (`30s` / `45s` / `60s` presets), Reroll, and Skip.
 - **Heartbeat** lets you test the right Joy-Con IR camera from Setup, then opt into one-minute pulse checks and estimated calorie totals during a ride.
-- **Synthesized Audio Cues (`audout`)**: Pure-C 48 kHz synthesized countdown beeps (5-1s), phase-change chimes, side-quest alerts, and ride-complete fanfare with automatic idle power-down.
-- **1280x720 display** with a centered phase countdown, a color-coded progress bar, the upcoming stage, a battery indicator and optional screen-off mode. Phase colors fade over half a second. Timers and controls respond independently of the transitions.
+- **Synthesized Audio Cues (`audout`) & HD Rumble**: Pure-C 48 kHz synthesized countdown beeps (5-1s), phase-change chimes, side-quest alerts, and ride-complete fanfare supporting stereo and docked 5.1 surround sound, selectable Low/Med/High volume levels, automatic idle power-down, and optional Joy-Con HD Rumble tactile cues.
+- **1280x720 display** with a cached RAM backbuffer, dirty-frame rendering, centered phase countdown, total ride time remaining, a color-coded progress bar, live Zone 2 heart-rate zone indicator, battery indicator, and optional screen-off mode.
 - **SD Card Persistence**: Atomic writes with backups under `sdmc:/switch/nxbiketracker/`:
   - `settings.ini` — remembers your workout configuration and sound setting
   - `events.txt` — plain text list of custom side-quests (one per line)
@@ -50,11 +50,12 @@ A valid pulse sets the estimated rate going forward. No calories are counted bef
 - **ZL** or tap the pulse strip to skip or repeat a check when monitoring is enabled.
 - **A**: Pause / Resume
 - **R**: Skip Phase (`Finish Phase` on final stage)
+- **- (Minus)** or tap `Undo Skip`: Restore an accidentally skipped phase within 8 seconds
 - **Y**: Trigger Side-Quest Now
 - **L**: Toggle Sound On/Off
 - **B**: End Ride (press twice within 4 seconds to confirm)
-- **X**: Screen Off (any button, touch, phase change, or side-quest wakes it)
-- **+ (Plus)**: Exit
+- **X** or tap `Screen Off`: Screen Off (any button, touch, phase change, or side-quest wakes it)
+- **+ (Plus)**: Exit (press twice within 4 seconds during an active ride; saves progress if >= 5s)
 
 ### Side-Quest Overlay
 - **A**: Done — Resume Ride
@@ -70,7 +71,11 @@ Run host unit tests (no Switch SDK required):
 
 ```bash
 python build.py --tests-only
+python build.py --tests-only --sanitize   # with AddressSanitizer + UBSan
+python tools/render_screens.py          # render all 8 UI screens to build/screenshots/*.ppm
 ```
+
+Place an optional 256x256 JPEG at `assets/icon.jpg` to override the default Switch Homebrew Menu icon.
 
 Build `nxbiketracker.nro` (requires devkitPro with `switch-dev` / `libnx`):
 

@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def create_release_zip(version, root=ROOT):
     nro = root / "nxbiketracker.nro"
     readme = root / "README.md"
+    license_file = root / "LICENSE"
     if not nro.is_file():
         raise FileNotFoundError(f"{nro} not found; build before packaging")
     dist_dir = root / "dist"
@@ -19,6 +20,8 @@ def create_release_zip(version, root=ROOT):
         zf.write(nro, "switch/nxbiketracker/nxbiketracker.nro")
         if readme.is_file():
             zf.write(readme, "README.md")
+        if license_file.is_file():
+            zf.write(license_file, "LICENSE")
     return archive
 
 
