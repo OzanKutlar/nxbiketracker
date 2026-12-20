@@ -76,8 +76,23 @@ int main(int argc, char **argv) {
     }
     for (int i = 0; i < 50; i++) cam.grid[i] = (uint8_t)(95 + (i % 7) * 14);
 
+    ActivityLog act;
+    activity_log_init(&act);
+    ActivityDate today = activity_date_from_epoch(1760003600ULL);
+    static const int offsets[] = {0, -1, -2, -4, -6, -8, -11, -14, -18, -22, -29, -35, -42, -56, -70, -84};
+    static const uint16_t durs[] = {20, 45, 30, 60, 25, 50, 45, 35, 60, 20, 45, 55, 30, 45, 60, 40};
+    static const uint32_t kcals[] = {1600, 3400, 2200, 4600, 1400, 3800, 3100, 2500, 4400, 1200, 3200, 4100, 2100, 3300, 4500, 2800};
+    for (size_t i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++) {
+        ActivityDate d = activity_date_add_days(today, offsets[i]);
+        activity_add_entry(&act, d, (uint8_t)(i % ACTIVITY_MODE_COUNT), durs[i], kcals[i], &today, NULL);
+    }
+
     UiViewModel vm = {
-        .workout = &w, .camera = &cam, .setup_focus = SETUP_FOCUS_START,
+        .workout = &w, .camera = &cam, .activity = &act, .setup_focus = SETUP_FOCUS_START,
+        .activity_year = today.year, .activity_month = today.month, .selected_date = today,
+        .draft_date = today, .draft_mode = ACTIVITY_MODE_ZONE2,
+        .draft_duration_min = 45, .draft_kcal = 320,
+        .draft_time_goal_min = 45, .draft_kcal_goal = 300,
         .now_ms = 5000, .now_epoch_sec = 1760003600ULL,
         .has_battery = true, .battery_pct = 86, .charging = false,
         .version = "1.0.0",
@@ -92,8 +107,25 @@ int main(int argc, char **argv) {
     snap(fb, dir, "03_events", &vm);
 
     w.screen = SCREEN_HISTORY;
+    vm.history_view = HIST_VIEW_LIST;
     snap(fb, dir, "04_history", &vm);
 
+    vm.history_view = HIST_VIEW_MONTH;
+    vm.activity_metric = ACT_METRIC_TIME;
+    snap(fb, dir, "04b_activity_month", &vm);
+
+    vm.history_view = HIST_VIEW_GITHUB;
+    vm.activity_metric = ACT_METRIC_KCAL;
+    snap(fb, dir, "04c_activity_github", &vm);
+
+    vm.hist_modal = HIST_MODAL_DAY_DETAIL;
+    snap(fb, dir, "04d_day_detail", &vm);
+
+    vm.hist_modal = HIST_MODAL_MANUAL_ENTRY;
+    snap(fb, dir, "04e_manual_entry", &vm);
+
+    vm.hist_modal = HIST_MODAL_NONE;
+    vm.history_view = HIST_VIEW_LIST;
     w.screen = SCREEN_HEARTBEAT;
     snap(fb, dir, "05_heartbeat", &vm);
 
@@ -145,6 +177,7 @@ def render_all(out_dir):
             str(src),
             str(ROOT / "source/ui.c"),
             str(ROOT / "source/ui_font_aa.c"),
+            str(ROOT / "source/activity.c"),
             str(ROOT / "source/workout.c"),
             str(ROOT / "source/calories.c"),
             str(ROOT / "source/heartrate.c"),

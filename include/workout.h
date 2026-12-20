@@ -79,6 +79,8 @@ typedef struct {
     uint8_t sound_volume;      // SOUND_VOL_LOW..SOUND_VOL_HIGH
     bool haptics_enabled;
     PulseProfile profile;
+    uint16_t daily_time_goal_min; // 5..360 minutes (default 45)
+    uint16_t daily_kcal_goal;     // 50..5000 kcal (default 300)
 } WorkoutSettings;
 
 typedef struct {

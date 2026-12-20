@@ -56,6 +56,8 @@ void workout_settings_defaults(WorkoutSettings *s) {
     s->sound_volume = SOUND_VOL_HIGH;
     s->haptics_enabled = true;
     s->profile = (PulseProfile){0};
+    s->daily_time_goal_min = 45;
+    s->daily_kcal_goal = 300;
 }
 
 void workout_settings_clamp(WorkoutSettings *s) {
@@ -78,6 +80,10 @@ void workout_settings_clamp(WorkoutSettings *s) {
     if ((unsigned)p->formula > FORMULA_MALE) p->formula = FORMULA_UNSET;
     if (p->age < PROFILE_MIN_AGE || p->age > PROFILE_MAX_AGE) p->age = 0;
     if (p->kg < PROFILE_MIN_KG || p->kg > PROFILE_MAX_KG) p->kg = 0;
+    if (s->daily_time_goal_min == 0u) s->daily_time_goal_min = 45u;
+    s->daily_time_goal_min = clamp_u16(s->daily_time_goal_min, 5, 360);
+    if (s->daily_kcal_goal == 0u) s->daily_kcal_goal = 300u;
+    s->daily_kcal_goal = clamp_u16(s->daily_kcal_goal, 50, 5000);
 }
 
 void workout_set_mode(WorkoutSettings *s, WorkoutMode mode) {

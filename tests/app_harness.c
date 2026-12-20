@@ -151,6 +151,10 @@ bool appletMainLoop(void) {
         now_ns += 150000000ULL;
         return step < 13;
     }
+    if (is("activity-grid-and-manual-log")) {
+        now_ns += 200000000ULL;
+        return step < 19;
+    }
     now_ns += 250000000ULL;
     return step < 8;
 }
@@ -250,6 +254,24 @@ u64 padGetButtonsDown(const PadState *pad) {
         if (step == 7) return HidNpadButton_R;     // Page down (0 -> 2)
         if (step == 8) return HidNpadButton_B;     // Back to Setup
     }
+    if (is("activity-grid-and-manual-log")) {
+        if (step == 2) return HidNpadButton_X;     // List -> Month
+        if (step == 3) return HidNpadButton_X;     // Month -> GitHub
+        if (step == 4) return HidNpadButton_Y;     // Time -> Kcal
+        if (step == 5) return HidNpadButton_X;     // GitHub -> Month
+        if (step == 6) return HidNpadButton_A;     // Open Day Detail
+        if (step == 7) return HidNpadButton_Y;     // Quick log 45m / 300 kcal
+        if (step == 8) return HidNpadButton_A;     // Open Manual Entry
+        if (step == 9) return HidNpadButton_Right; // Duration 45 -> 46
+        if (step == 10) return HidNpadButton_Down; // Focus -> Calories
+        if (step == 11) return HidNpadButton_Right;// Calories 300 -> 310
+        if (step == 12) return HidNpadButton_A;    // Save manual entry
+        if (step == 13) return HidNpadButton_B;    // Close Day Detail
+        if (step == 14) return HidNpadButton_ZR;   // Open Goals
+        if (step == 15) return HidNpadButton_Right;// Time goal 45 -> 50
+        if (step == 16) return HidNpadButton_A;    // Save Goals
+        if (step == 17) return HidNpadButton_B;    // Back to Setup
+    }
     return 0;
 }
 
@@ -296,6 +318,9 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     if (is("volume-preview-and-scaling")) {
         if (step == 2 || step == 4 || step == 6 || step == 8)
             return emit_touch(states, count, 1140, 320); // Tap volume pill: High->Off->Low->Med->High
+    }
+    if (is("activity-grid-and-manual-log")) {
+        if (step == 1) return emit_touch(states, count, 800, 390);  // Open Activity & Rides
     }
     if (is("swkbd-edit-and-list-paging")) {
         if (step == 1) return emit_touch(states, count, 850, 255);  // Open Events
@@ -627,6 +652,24 @@ static void test_motion(void) {
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(anim.pulse.value == 0.0f);
 
+    // Verify Month <-> GitHub contribution grid morph animation timing
+    w.screen = SCREEN_HISTORY;
+    vm.history_view = HIST_VIEW_MONTH;
+    vm.now_ms = 2000;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.grid_morph.value == 0.0f);
+    vm.history_view = HIST_VIEW_GITHUB;
+    vm.now_ms = 2016;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.grid_morph.target == 1.0f);
+    vm.now_ms = 2256;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.grid_morph.value > 0.45f && anim.grid_morph.value < 0.55f);
+    vm.now_ms = 2600;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.grid_morph.value == 1.0f);
+    vm.history_view = HIST_VIEW_LIST;
+
     // Render Heartbeat screen with populated waveform to exercise single-pass AA trace
     cam.running = true;
     w.screen = SCREEN_HEARTBEAT;
@@ -670,6 +713,24 @@ static void test_ui_targets(void) {
     assert(ui_list_stride(&w, 200, 350) == 0);
     w.history.count = 12;
     assert(ui_list_stride(&w, 200, 350) > 0 && !ui_list_stride(&w, 200, 600));
+    assert(ui_hit_test(&vm, 1020, 98, NULL) == UI_HIT_HIST_TAB_MONTH);
+    assert(ui_hit_test(&vm, 1150, 98, NULL) == UI_HIT_HIST_TAB_GITHUB);
+    vm.history_view = HIST_VIEW_MONTH;
+    vm.activity_year = 2025; vm.activity_month = 10;
+    assert(ui_hit_test(&vm, 120, 230, NULL) == UI_HIT_ACT_METRIC_TIME);
+    assert(ui_hit_test(&vm, 300, 230, NULL) == UI_HIT_ACT_METRIC_KCAL);
+    assert(ui_hit_test(&vm, 750, 210, &row) == UI_HIT_ACT_CELL);
+    vm.hist_modal = HIST_MODAL_DAY_DETAIL;
+    assert(ui_hit_test(&vm, 350, 590, NULL) == UI_HIT_DAY_ADD);
+    assert(ui_hit_test(&vm, 900, 590, NULL) == UI_HIT_DAY_CLOSE);
+    vm.hist_modal = HIST_MODAL_MANUAL_ENTRY;
+    assert(ui_hit_test(&vm, 955, 290, &row) == UI_HIT_MANUAL_PLUS && row == MANUAL_ROW_DURATION);
+    assert(ui_hit_test(&vm, 860, 575, NULL) == UI_HIT_MANUAL_SAVE);
+    vm.hist_modal = HIST_MODAL_GOALS;
+    assert(ui_hit_test(&vm, 915, 285, &row) == UI_HIT_GOALS_PLUS && row == GOALS_ROW_TIME);
+    assert(ui_hit_test(&vm, 820, 480, NULL) == UI_HIT_GOALS_SAVE);
+    vm.hist_modal = HIST_MODAL_NONE;
+    vm.history_view = HIST_VIEW_LIST;
     w.screen = SCREEN_HEARTBEAT;
     assert(ui_hit_test(&vm, 80, 600, NULL) == UI_HIT_TEST_PULSE);
     assert(ui_hit_test(&vm, 580, 600, NULL) == UI_HIT_TEST_PULSE);
@@ -720,6 +781,21 @@ int main(int argc, char **argv) {
     }
     if (is("haptics-and-undo-skip")) assert(rumble_pulses >= 2);
     if (is("swkbd-edit-and-list-paging")) assert(swkbd_calls == 2);
+    if (is("activity-grid-and-manual-log")) {
+        FILE *af = fopen("test_data/activity.csv", "rb");
+        assert(af != NULL);
+        char abuf[512] = {0};
+        size_t an = fread(abuf, 1, sizeof(abuf) - 1, af);
+        fclose(af);
+        assert(an > 0 && strstr(abuf, "version=1") != NULL);
+        assert(strstr(abuf, ",45,3000") != NULL && strstr(abuf, ",46,3100") != NULL);
+        FILE *sf = fopen("test_data/settings.ini", "rb");
+        assert(sf != NULL);
+        char sbuf[512] = {0};
+        size_t sn = fread(sbuf, 1, sizeof(sbuf) - 1, sf);
+        fclose(sf);
+        assert(sn > 0 && strstr(sbuf, "daily_time_goal_min=50") != NULL);
+    }
     printf("CUES n=%u seq=%s\n", cue_count, cue_log);
     putchar('\x1e');
     return rc;

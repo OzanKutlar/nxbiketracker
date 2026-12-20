@@ -519,10 +519,117 @@ int main(void) {
     const char *legacy_h = "version=1\n1700000100,0,1200,1,2\n1700000000,1,600,0,1\n";
     assert(storage_history_deserialize(&out_h, (const uint8_t *)legacy_h, strlen(legacy_h)));
     assert(out_h.lifetime.total_rides == 2 && out_h.lifetime.total_active_sec == 1800 && out_h.lifetime.total_quests == 3);
+
+    // Daily goals in settings.ini roundtrip & legacy fallback
+    s.daily_time_goal_min = 60;
+    s.daily_kcal_goal = 450;
+    assert(storage_settings_serialize(&s, sbuf, sizeof(sbuf), &ssz));
+    assert(storage_settings_deserialize(&out_s, sbuf, ssz));
+    assert(out_s.daily_time_goal_min == 60 && out_s.daily_kcal_goal == 450);
+    assert(storage_settings_deserialize(&out_s, (const uint8_t *)legacy_s, strlen(legacy_s)));
+    assert(out_s.daily_time_goal_min == 45 && out_s.daily_kcal_goal == 300);
+
+    // Activity CSV roundtrip & invalid row resilience
+    ActivityLog alog, out_alog;
+    activity_log_init(&alog);
+    ActivityDate d1 = {2025, 10, 8}, d2 = {2025, 10, 9};
+    assert(activity_add_entry(&alog, d1, ACTIVITY_MODE_ZONE2, 45, 3250, &d2, NULL) == ACTIVITY_OK);
+    assert(activity_add_entry(&alog, d2, ACTIVITY_MODE_OTHER, 30, 2100, &d2, NULL) == ACTIVITY_OK);
+    uint8_t abuf[STORAGE_ACTIVITY_BUF_SIZE];
+    size_t asz = 0;
+    assert(storage_activity_serialize(&alog, abuf, sizeof(abuf), &asz));
+    assert(storage_activity_deserialize(&out_alog, abuf, asz));
+    assert(out_alog.count == 2 && out_alog.next_id == 3);
+    assert(out_alog.items[0].date.day == 8 && out_alog.items[0].duration_min == 45 && out_alog.items[0].kcal_tenths == 3250);
+    assert(out_alog.items[1].mode == ACTIVITY_MODE_OTHER && out_alog.items[1].duration_min == 30);
+    const char *bad_act = "version=2\n1,2025-10-08,0,45,3000\n";
+    assert(!storage_activity_deserialize(&out_alog, (const uint8_t *)bad_act, strlen(bad_act)));
     return 0;
 }
 """,
-            ["source/workout.c", "source/storage.c", "source/calories.c"],
+            ["source/activity.c", "source/workout.c", "source/storage.c", "source/calories.c"],
+        )
+
+    def test_activity_dates_grid_aggregation_and_crud(self):
+        self.compile_and_run(
+            "test_activity",
+            r"""
+#include "activity.h"
+#include <assert.h>
+#include <string.h>
+
+int main(void) {
+    // Civil date roundtrips, leap years, and weekday alignment
+    assert(activity_days_in_month(2024, 2) == 29);
+    assert(activity_days_in_month(2025, 2) == 28);
+    assert(activity_days_in_month(2000, 2) == 29);
+    assert(activity_days_in_month(1900, 2) == 28);
+    assert(activity_date_valid((ActivityDate){2024, 2, 29}));
+    assert(!activity_date_valid((ActivityDate){2025, 2, 29}));
+    assert(activity_date_to_days((ActivityDate){1970, 1, 1}) == 0);
+    assert(activity_day_of_week((ActivityDate){1970, 1, 1}) == 3); // Thu
+
+    ActivityDate test_dates[] = {
+        {1970, 1, 1}, {2000, 2, 29}, {2024, 2, 29}, {2025, 10, 9}, {2025, 12, 31}, {2030, 1, 1}
+    };
+    for (size_t i = 0; i < sizeof(test_dates) / sizeof(test_dates[0]); i++) {
+        ActivityDate rt = activity_date_from_days(activity_date_to_days(test_dates[i]));
+        assert(activity_date_compare(rt, test_dates[i]) == 0);
+    }
+
+    // 16-week GitHub grid geometry (Monday start, ends on Sunday >= month end)
+    ActivityDate gs = activity_grid_start(2025, 10);
+    assert(activity_day_of_week(gs) == 0); // Monday
+    ActivityDate ge = activity_date_add_days(gs, ACTIVITY_GRID_DAYS - 1);
+    assert(activity_day_of_week(ge) == 6); // Sunday
+    assert(activity_date_compare(ge, (ActivityDate){2025, 10, 31}) >= 0);
+    assert(activity_month_rows(2025, 10) == 5);
+    assert(activity_first_month_col(gs, 2025, 10) >= 10 && activity_first_month_col(gs, 2025, 10) < ACTIVITY_GRID_WEEKS);
+
+    // CRUD validation, future-date blocking, update, delete
+    ActivityLog log;
+    activity_log_init(&log);
+    ActivityDate today = {2025, 10, 9};
+    ActivityDate tomorrow = {2025, 10, 10};
+    assert(activity_add_entry(&log, tomorrow, ACTIVITY_MODE_ZONE2, 30, 2000, &today, NULL) == ACTIVITY_ERR_FUTURE_DATE);
+    assert(activity_add_entry(&log, today, ACTIVITY_MODE_ZONE2, 0, 2000, &today, NULL) == ACTIVITY_ERR_INVALID_DURATION);
+    assert(activity_add_entry(&log, today, ACTIVITY_MODE_ZONE2, 30, 99999, &today, NULL) == ACTIVITY_ERR_INVALID_KCAL);
+
+    uint32_t id1 = 0, id2 = 0;
+    assert(activity_add_entry(&log, today, ACTIVITY_MODE_ZONE2, 20, 1400, &today, &id1) == ACTIVITY_OK);
+    assert(activity_add_entry(&log, today, ACTIVITY_MODE_INTERVALS, 30, 2200, &today, &id2) == ACTIVITY_OK);
+    assert(log.count == 2 && id1 == 1 && id2 == 2);
+
+    // Intensity tiers & combined ride + manual aggregation
+    assert(activity_intensity_level(0, 2700) == 0);
+    assert(activity_intensity_level(600, 2700) == 1);
+    assert(activity_intensity_level(1800, 2700) == 2);
+    assert(activity_intensity_level(2700, 2700) == 3);
+
+    RideHistory hist;
+    memset(&hist, 0, sizeof(hist));
+    ActivityDayRecord rec;
+    activity_resolve_day(today, &hist, &log, 45, 300, &rec);
+    assert(rec.total_sec == 3000 && rec.total_kcal_tenths == 3600);
+    assert(rec.manual_count == 2 && rec.time_goal_met && rec.kcal_goal_met);
+    assert(rec.time_level == 3 && rec.kcal_level == 3);
+
+    // Update & Delete
+    assert(activity_update_entry(&log, id1, today, ACTIVITY_MODE_OTHER, 10, 500, &today) == ACTIVITY_OK);
+    activity_resolve_day(today, &hist, &log, 45, 300, &rec);
+    assert(rec.total_sec == 2400 && rec.total_kcal_tenths == 2700);
+    assert(rec.time_level == 2 && rec.kcal_level == 2 && !rec.time_goal_met);
+    assert(activity_delete_entry(&log, id2));
+    assert(log.count == 1 && !activity_delete_entry(&log, 999));
+
+    // Monthly summary
+    ActivityMonthSummary ms;
+    activity_resolve_month(2025, 10, &hist, &log, 45, 300, &ms);
+    assert(ms.active_days == 1 && ms.total_sec == 600 && ms.total_kcal_tenths == 500);
+    return 0;
+}
+""",
+            ["source/activity.c"],
         )
 
     def test_sound_synth_renders_all_cues_cleanly(self):

@@ -43,6 +43,55 @@ enum {
     SUB_CLEAR_X = 60, SUB_CLEAR_W = 320,
     SUB_BACK_X = 994, SUB_BACK_W = 220,
 
+    // History / Activity header tabs & cards
+    HTAB_BG_X = 866, HTAB_BG_Y = 78, HTAB_BG_W = 354, HTAB_BG_H = 42,
+    HTAB_Y = 82, HTAB_H = 34, HTAB_W = 112,
+    HTAB_LIST_X = 870, HTAB_MONTH_X = 987, HTAB_GH_X = 1104,
+    HIST_LOG_X = 404, HIST_LOG_W = 220,
+    HIST_GOALS_X = 644, HIST_GOALS_W = 180,
+
+    ACT_LEFT_X = 60, ACT_LEFT_Y = 142, ACT_LEFT_W = 360, ACT_LEFT_H = 418,
+    ACT_RIGHT_X = 438, ACT_RIGHT_Y = 142, ACT_RIGHT_W = 782, ACT_RIGHT_H = 418,
+    ACT_PREV_X = 76, ACT_NEXT_X = 360, ACT_NAV_Y = 158, ACT_NAV_W = 44, ACT_NAV_H = 40,
+    ACT_MONTH_LBL_X = 124, ACT_MONTH_LBL_W = 232,
+    ACT_METRIC_Y = 212, ACT_METRIC_H = 38, ACT_METRIC_W = 160,
+    ACT_METRIC_TIME_X = 76, ACT_METRIC_KCAL_X = 244,
+    ACT_BTN_LOG_X = 60, ACT_BTN_LOG_W = 210,
+    ACT_BTN_DAY_X = 290, ACT_BTN_DAY_W = 210,
+    ACT_BTN_GOALS_X = 520, ACT_BTN_GOALS_W = 170,
+    ACT_BTN_TOGGLE_X = 710, ACT_BTN_TOGGLE_W = 210,
+
+    // Grid geometry inside ACT_RIGHT card
+    GRID_M_X0 = 521, GRID_M_Y0 = 192, GRID_M_COL_W = 88, GRID_M_ORB = 44, GRID_M_ROW_PITCH = 50,
+    GRID_GH_X0 = 496, GRID_GH_Y0 = 192, GRID_GH_CELL = 36, GRID_GH_GAP = 7, GRID_GH_PITCH = 43,
+
+    // Day Detail modal
+    DD_X = 220, DD_Y = 66, DD_W = 840, DD_H = 574,
+    DD_LIST_Y0 = 246, DD_ROW_H = 56, DD_ROW_DY = 64,
+    DD_EDIT_X = 856, DD_EDIT_W = 80, DD_DEL_X = 944, DD_DEL_W = 72,
+    DD_BTN_Y = 568, DD_BTN_H = 48,
+    DD_ADD_X = 252, DD_ADD_W = 250,
+    DD_QUICK_X = 518, DD_QUICK_W = 290,
+    DD_CLOSE_X = 824, DD_CLOSE_W = 204,
+
+    // Manual Entry modal
+    ME_X = 260, ME_Y = 84, ME_W = 760, ME_H = 544,
+    ME_ROW_X = 296, ME_ROW_W = 688, ME_ROW_Y0 = 156, ME_ROW_H = 46, ME_ROW_DY = 56,
+    ME_MINUS_X = 644, ME_BTN_W = 50, ME_VAL_X = 700, ME_VAL_W = 228, ME_PLUS_X = 934,
+    ME_PRE_Y = 388, ME_PRE_H = 38,
+    ME_DUR_W = 86, ME_KCAL_W = 116,
+    ME_BTN_Y = 550, ME_BTN_H = 52,
+    ME_CANCEL_X = 296, ME_CANCEL_W = 210,
+    ME_SAVE_X = 754, ME_SAVE_W = 230,
+
+    // Goals modal
+    GL_X = 300, GL_Y = 160, GL_W = 680, GL_H = 380,
+    GL_ROW_X = 336, GL_ROW_W = 608, GL_ROW_Y0 = 264, GL_ROW_H = 48, GL_ROW_DY = 66,
+    GL_MINUS_X = 676, GL_BTN_W = 50, GL_VAL_X = 732, GL_VAL_W = 156, GL_PLUS_X = 894,
+    GL_BTN_Y = 456, GL_BTN_H = 52,
+    GL_CANCEL_X = 336, GL_CANCEL_W = 180,
+    GL_SAVE_X = 724, GL_SAVE_W = 220,
+
     // Tracker controls
     TRK_BTN_Y = 508, TRK_BTN_H = 64,
     TRK_SCROFF_X = 32, TRK_SCROFF_Y = 22, TRK_SCROFF_W = 132, TRK_SCROFF_H = 36,
@@ -96,6 +145,16 @@ static const Rgb COL_DANGER      = {183, 28, 28};
 static const Rgb COL_TEAL        = {77, 182, 172};
 static const Rgb COL_AMBER       = {245, 158, 11};
 static const Rgb COL_BLACK       = {0, 0, 0};
+
+// GitHub-style intensity ramps (matching WorkTimerApp dark palette + amber kcal ramp)
+static const Rgb COL_GRID_EMPTY   = {38, 38, 43};
+static const Rgb COL_GRID_WEEKEND = {28, 28, 32};
+static const Rgb COL_TIME_L1      = {19, 78, 46};
+static const Rgb COL_TIME_L2      = {33, 136, 78};
+static const Rgb COL_TIME_L3      = {52, 199, 123};
+static const Rgb COL_KCAL_L1      = {92, 54, 16};
+static const Rgb COL_KCAL_L2      = {184, 109, 20};
+static const Rgb COL_KCAL_L3      = {245, 158, 11};
 
 static uint32_t pack_rgb(Rgb c) {
     return (uint32_t)c.r | ((uint32_t)c.g << 8) | ((uint32_t)c.b << 16) | 0xFF000000u;
@@ -425,6 +484,13 @@ static Rgb update_animation(UiAnimator *a, const UiViewModel *vm) {
     if (w->screen == SCREEN_SUMMARY)
         scroll = first_visible(vm->summary_scroll, w->completed_event_count, UI_SUMMARY_ROWS);
     transition(a, &a->scroll, (float)scroll, 155, enter || absf(a->scroll.value - scroll) > 3);
+    float morph_target = (w->screen == SCREEN_HISTORY && vm->history_view == HIST_VIEW_GITHUB) ? 1.0f : 0.0f;
+    bool direct_grid_switch = !enter && w->screen == SCREEN_HISTORY &&
+                              ((a->last_hist_view == HIST_VIEW_MONTH && vm->history_view == HIST_VIEW_GITHUB) ||
+                               (a->last_hist_view == HIST_VIEW_GITHUB && vm->history_view == HIST_VIEW_MONTH) ||
+                               (a->last_hist_view == vm->history_view && vm->history_view != HIST_VIEW_LIST));
+    transition(a, &a->grid_morph, morph_target, 480, !direct_grid_switch);
+    if (w->screen == SCREEN_HISTORY) a->last_hist_view = vm->history_view;
     return (Rgb){(uint8_t)(a->red.value + 0.5f), (uint8_t)(a->green.value + 0.5f),
                  (uint8_t)(a->blue.value + 0.5f)};
 }
@@ -491,12 +557,37 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         if (hw > 360) hw = 360;
         ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 360, false);
     } else if (w->screen == SCREEN_HISTORY) {
-        if (w->history.count) bx = draw_button_hint(c, bx, y + 15, "Y", w->clear_history_pending ? "Confirm Clear" : "Clear History", COL_RED);
-        bx = draw_button_hint(c, bx, y + 15, "B", "Back", COL_GREEN_HI);
-        (void)draw_button_hint(c, bx, y + 15, "+", "Exit", COL_MUTED);
-        const char *hint = w->history.count > SUB_VISIBLE ? "Swipe or press Up/Down to scroll" : "";
-        int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
-        ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        if (vm->hist_modal == HIST_MODAL_DAY_DETAIL) {
+            bx = draw_button_hint(c, bx, y + 15, "A", "Log Entry", COL_GREEN_HI);
+            bx = draw_button_hint(c, bx, y + 15, "Y", "Quick Log", COL_SKY);
+            (void)draw_button_hint(c, bx, y + 15, "B", "Close", COL_MUTED);
+            const char *hint = "Tap Edit/Del on manual logs * Up/Down to scroll";
+            int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
+            ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        } else if (vm->hist_modal == HIST_MODAL_MANUAL_ENTRY || vm->hist_modal == HIST_MODAL_GOALS) {
+            bx = draw_button_hint(c, bx, y + 15, "A", "Save", COL_GREEN_HI);
+            (void)draw_button_hint(c, bx, y + 15, "B", "Cancel", COL_RED);
+            const char *hint = "Up/Down select field * Left/Right adjust";
+            int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
+            ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        } else if (vm->history_view == HIST_VIEW_LIST) {
+            bx = draw_button_hint(c, bx, y + 15, "X", "Grid View", COL_SKY);
+            bx = draw_button_hint(c, bx, y + 15, "ZL", "Log", COL_GREEN_HI);
+            if (w->history.count) bx = draw_button_hint(c, bx, y + 15, "Y", w->clear_history_pending ? "Confirm Clear" : "Clear", COL_RED);
+            (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_MUTED);
+            const char *hint = w->history.count > SUB_VISIBLE ? "Up/Down scroll * L/R page" : "Tap Month/GitHub tabs above";
+            int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
+            ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        } else {
+            bx = draw_button_hint(c, bx, y + 15, "A", "Day Detail", COL_GREEN_HI);
+            bx = draw_button_hint(c, bx, y + 15, "X", vm->history_view == HIST_VIEW_GITHUB ? "Month" : "GitHub", COL_SKY);
+            bx = draw_button_hint(c, bx, y + 15, "Y", vm->activity_metric == ACT_METRIC_TIME ? "Kcal" : "Time", COL_AMBER);
+            bx = draw_button_hint(c, bx, y + 15, "L/R", "Month", COL_BLUE);
+            (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_MUTED);
+            const char *hint = "D-Pad select day * ZL log * ZR goals * - rides";
+            int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
+            ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        }
     } else if (w->screen == SCREEN_TRACKER && w->is_event_active) {
         bx = draw_button_hint(c, bx, y + 15, "A", "Done", COL_GREEN_HI);
         bx = draw_button_hint(c, bx, y + 15, "Y", "Timer", COL_SKY);
@@ -677,8 +768,9 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, UiAnimator *anim
     y += RROW_DY;
     uint32_t rides, minutes;
     workout_weekly_stats(&w->history, vm->now_epoch_sec, &rides, &minutes);
-    snprintf(text, sizeof(text), "Recent Rides (%u saved * %u min in 7 days)",
-             (unsigned)w->history.count, (unsigned)minutes);
+    unsigned total_saved = (unsigned)w->history.count + (vm->activity ? (unsigned)vm->activity->count : 0u);
+    snprintf(text, sizeof(text), "Activity & Rides (%u saved * %u min in 7 days)",
+             total_saved, (unsigned)minutes);
     group_box(c, x, y, RROW_W, RROW_H);
     disclosure(c, y, text, focus[SETUP_FOCUS_HISTORY_VIEW].value);
     y += RROW_DY;
@@ -1058,60 +1150,676 @@ static void format_pulse_summary(const PulseSummary *s, char *out, size_t size) 
              s->readings == 1 ? "check" : "checks");
 }
 
-static void draw_history_screen(Canvas *c, const UiViewModel *vm, float offset) {
-    const WorkoutState *w = vm->workout;
-    uint32_t rides, minutes;
-    workout_weekly_stats(&w->history, vm->now_epoch_sec, &rides, &minutes);
-    char label[144];
-    const LifetimeStats *lt = &w->history.lifetime;
-    unsigned all_min = (unsigned)((lt->total_active_sec + 30ULL) / 60ULL);
-    if (lt->total_rides > 0u) {
-        snprintf(label, sizeof(label), "All-time: %u %s (%u min)  *  Last 7d: %u %s, %u min",
-                 (unsigned)lt->total_rides, lt->total_rides == 1 ? "ride" : "rides", all_min,
-                 (unsigned)rides, rides == 1 ? "ride" : "rides", (unsigned)minutes);
-    } else {
-        snprintf(label, sizeof(label), "%u saved  *  %u %s and %u active min in the last 7 days",
-                 (unsigned)w->history.count, (unsigned)rides, rides == 1 ? "ride" : "rides", (unsigned)minutes);
+static void resolve_view_calendar(const UiViewModel *vm, uint16_t *out_y, uint8_t *out_m,
+                                  ActivityDate *out_today, ActivityDate *out_sel) {
+    ActivityDate today = activity_date_from_epoch(vm->now_epoch_sec);
+    uint16_t y = (vm->activity_year >= 1970u && vm->activity_year <= 2099u) ? vm->activity_year : today.year;
+    uint8_t m = (vm->activity_month >= 1u && vm->activity_month <= 12u) ? vm->activity_month : today.month;
+    ActivityDate sel = activity_date_valid(vm->selected_date) ? vm->selected_date : today;
+    if (out_y) *out_y = y;
+    if (out_m) *out_m = m;
+    if (out_today) *out_today = today;
+    if (out_sel) *out_sel = sel;
+}
+
+static void format_hm_short(uint64_t total_sec, char *out, size_t cap) {
+    uint64_t mins = total_sec / 60ULL;
+    uint64_t h = mins / 60ULL;
+    uint64_t m = mins % 60ULL;
+    if (h > 0ULL && m > 0ULL) snprintf(out, cap, "%lluh %llum", (unsigned long long)h, (unsigned long long)m);
+    else if (h > 0ULL) snprintf(out, cap, "%lluh", (unsigned long long)h);
+    else snprintf(out, cap, "%llum", (unsigned long long)m);
+}
+
+static void format_kcal_whole(uint32_t kcal_tenths, char *out, size_t cap) {
+    unsigned kcal = (unsigned)((kcal_tenths + 5u) / 10u);
+    snprintf(out, cap, "%u kcal", kcal);
+}
+
+static void format_date_long(ActivityDate d, char *out, size_t cap) {
+    uint8_t dow = activity_day_of_week(d);
+    snprintf(out, cap, "%s %u %s %u", activity_weekday_short(dow),
+             (unsigned)d.day, activity_month_short(d.month), (unsigned)d.year);
+}
+
+static Rgb grid_cell_color(const ActivityDayRecord *rec, ActivityMetric metric) {
+    uint8_t lvl = metric == ACT_METRIC_KCAL ? rec->kcal_level : rec->time_level;
+    if (lvl == 0u) return rec->is_weekend ? COL_GRID_WEEKEND : COL_GRID_EMPTY;
+    if (metric == ACT_METRIC_KCAL) {
+        return lvl == 3u ? COL_KCAL_L3 : (lvl == 2u ? COL_KCAL_L2 : COL_KCAL_L1);
     }
-    list_title(c, "Recent Rides", label);
-    if (!w->history.count) {
-        ui_font_draw_centered(c, 640, 291, "No completed rides yet", 26, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
-        ui_font_draw_centered(c, 640, 339, "Rides of at least five seconds are saved on your SD card.",
-                              18, UI_FONT_REGULAR, COL_MUTED, 255, false);
-    } else {
-        Canvas rows = list_surface(c, SUB_LIST_Y0, SUB_VISIBLE * SUB_ROW_DY - 8);
-        unsigned first = (unsigned)offset;
-        for (unsigned i = first; i < w->history.count && i <= first + SUB_VISIBLE && rows.fb; ++i) {
-            const RideHistoryItem *it = &w->history.items[i];
-            int ry = (int)(i * SUB_ROW_DY) - (int)(offset * SUB_ROW_DY + 0.5f);
-            if (ry >= rows.h) break;
-            group_box(&rows, 60, ry, SUB_W - 48, SUB_ROW_H);
-            snprintf(label, sizeof(label), "%s%s", it->mode == WORKOUT_MODE_INTERVALS ? "Intervals" : "Zone 2 Steady",
-                     it->completed_naturally ? "" : " (Ended Early)");
-            ui_font_draw(&rows, 82, ry + 9, label, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, 320, false);
-            char date[32];
-            format_epoch_short(it->timestamp_sec, date, sizeof(date));
-            if (it->quests_completed)
-                snprintf(label, sizeof(label), "%s * %u %s", date, (unsigned)it->quests_completed,
-                         it->quests_completed == 1 ? "side-quest" : "side-quests");
-            else snprintf(label, sizeof(label), "%s", date);
-            ui_font_draw(&rows, 82, ry + 35, label, 16, UI_FONT_REGULAR, COL_MUTED, 255, 330, false);
-            if (it->pulse.readings) {
-                char summary[140];
-                format_pulse_summary(&it->pulse, summary, sizeof(summary));
-                ui_font_draw(&rows, 425, ry + 22, summary, 16, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 625, false);
-            }
-            char duration[24];
-            workout_format_duration(it->active_sec, false, duration, sizeof(duration));
-            int width = ui_font_measure(duration, 24, UI_FONT_BOLD, true);
-            ui_font_draw(&rows, 1197 - width, ry + 18, duration, 24, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, 0, true);
+    return lvl == 3u ? COL_TIME_L3 : (lvl == 2u ? COL_TIME_L2 : COL_TIME_L1);
+}
+
+static void draw_grid_orb(Canvas *c, const ActivityDayRecord *rec, ActivityMetric metric,
+                          ActivityDate today, ActivityDate selected, float cx, float cy,
+                          float size, float radius, float alpha, float num_alpha) {
+    if (size <= 1.0f || alpha <= 0.01f) return;
+    int x = (int)(cx - size * 0.5f + 0.5f);
+    int y = (int)(cy - size * 0.5f + 0.5f);
+    int sz = (int)(size + 0.5f);
+    uint8_t a = (uint8_t)(clampf(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
+    Rgb fill = grid_cell_color(rec, metric);
+    fill_round_rect(c, x, y, sz, sz, radius, fill, a);
+
+    if (activity_date_compare(rec->date, today) == 0) {
+        stroke_round_rect(c, x, y, sz, sz, radius, 2, COL_WHITE, a);
+    }
+    if (activity_date_compare(rec->date, selected) == 0) {
+        stroke_round_rect(c, x - 3, y - 3, sz + 6, sz + 6, radius + 3.0f, 2, COL_SKY, a);
+    }
+    if (num_alpha > 0.02f) {
+        uint8_t lvl = metric == ACT_METRIC_KCAL ? rec->kcal_level : rec->time_level;
+        Rgb txt_col = lvl >= 2u ? (metric == ACT_METRIC_KCAL && lvl == 3u ? COL_BLACK : COL_WHITE)
+                                : (rec->is_weekend ? COL_MUTED : COL_WHITE);
+        uint8_t na = (uint8_t)(clampf(num_alpha * alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
+        char dnum[4];
+        snprintf(dnum, sizeof(dnum), "%u", (unsigned)rec->date.day);
+        ui_font_draw_centered(c, (int)(cx + 0.5f), (int)(cy - 7.5f + 0.5f), dnum, 15,
+                              UI_FONT_BOLD, txt_col, na, true);
+    }
+}
+
+static void draw_activity_grid_card(Canvas *c, const UiViewModel *vm, float morph,
+                                    uint16_t year, uint8_t month, ActivityDate today,
+                                    ActivityDate selected, const ActivityDayRecord grid[ACTIVITY_GRID_DAYS],
+                                    ActivityDate grid_start) {
+    group_box(c, ACT_RIGHT_X, ACT_RIGHT_Y, ACT_RIGHT_W, ACT_RIGHT_H);
+    float t = clampf(morph, 0.0f, 1.0f);
+    ActivityMetric metric = vm->activity_metric;
+    uint8_t dim = activity_days_in_month(year, month);
+    ActivityDate month_end = {year, month, dim};
+    uint8_t first_dow = activity_day_of_week((ActivityDate){year, month, 1});
+    uint8_t first_col = activity_first_month_col(grid_start, year, month);
+
+    // Month weekday headers (fade out as morph -> 1)
+    float m_hdr_a = clampf(1.0f - t * 2.5f, 0.0f, 1.0f);
+    if (m_hdr_a > 0.01f) {
+        static const char *const WDAYS[7] = {"M", "T", "W", "T", "F", "S", "S"};
+        uint8_t ha = (uint8_t)(m_hdr_a * 255.0f + 0.5f);
+        for (int col = 0; col < 7; ++col) {
+            int cx = GRID_M_X0 + col * GRID_M_COL_W + GRID_M_COL_W / 2;
+            ui_font_draw_centered(c, cx, 162, WDAYS[col], 15, UI_FONT_BOLD, COL_MUTED, ha, false);
         }
-        scroll_thumb(c, 1228, SUB_LIST_Y0, rows.h, w->history.count, SUB_VISIBLE, offset);
-        action(c, SUB_CLEAR_X, SUB_BTN_Y, SUB_CLEAR_W, SUB_BTN_H,
-               w->clear_history_pending ? "Press Again to Clear" : "Clear History",
-               w->clear_history_pending ? COL_DANGER : (Rgb){106,25,28}, 19);
     }
-    action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_GREEN, 19);
+
+    // GitHub axis labels (fade in after t > 0.45)
+    float gh_lbl_a = clampf((t - 0.45f) / 0.55f, 0.0f, 1.0f);
+    if (gh_lbl_a > 0.01f) {
+        static const char *const ROW_LBL[7] = {"M", "", "W", "", "F", "", "S"};
+        uint8_t la = (uint8_t)(gh_lbl_a * 255.0f + 0.5f);
+        for (int row = 0; row < 7; ++row) {
+            if (ROW_LBL[row][0]) {
+                int cy = GRID_GH_Y0 + row * GRID_GH_PITCH + GRID_GH_CELL / 2 - 7;
+                ui_font_draw(c, 464, cy, ROW_LBL[row], 14, UI_FONT_BOLD, COL_MUTED, la, 0, false);
+            }
+        }
+        int last_end_x = -100;
+        for (int col = 0; col < ACTIVITY_GRID_WEEKS; ++col) {
+            ActivityDate wstart = activity_date_add_days(grid_start, col * 7);
+            uint8_t show_m = 0;
+            uint16_t show_y = 0;
+            if (col == 0) {
+                show_m = wstart.month;
+                show_y = wstart.year;
+            } else {
+                for (int r = 0; r < 7; ++r) {
+                    ActivityDate d = activity_date_add_days(wstart, r);
+                    if (activity_date_compare(d, month_end) <= 0 && d.day == 1u) {
+                        show_m = d.month;
+                        show_y = d.year;
+                        break;
+                    }
+                }
+            }
+            if (show_m) {
+                int lx = GRID_GH_X0 + col * GRID_GH_PITCH;
+                if (lx >= last_end_x + 8) {
+                    const char *mstr = activity_month_short(show_m);
+                    bool is_cur = (show_y == year && show_m == month);
+                    ui_font_draw(c, lx, 162, mstr, 14, is_cur ? UI_FONT_BOLD : UI_FONT_SEMIBOLD,
+                                 is_cur ? COL_WHITE : COL_MUTED, la, 0, false);
+                    last_end_x = lx + ui_font_measure(mstr, 14, UI_FONT_BOLD, false);
+                }
+            }
+        }
+    }
+
+    // Prior-week cells stagger-spawn as t rises from 0 -> 1
+    if (t > 0.02f) {
+        int max_dist = first_col > 0u ? (int)first_col : 1;
+        for (int col = 0; col < ACTIVITY_GRID_WEEKS; ++col) {
+            for (int row = 0; row < 7; ++row) {
+                int idx = col * 7 + row;
+                const ActivityDayRecord *rec = &grid[idx];
+                if (activity_date_compare(rec->date, month_end) > 0) continue;
+                if (rec->date.year == year && rec->date.month == month) continue;
+                int dist = (int)first_col - col;
+                if (dist < 1) dist = 1;
+                float norm = clampf((float)dist / (float)max_dist, 0.0f, 1.0f);
+                float spawn = 0.20f + norm * 0.32f;
+                float lt = clampf((t - spawn) / (1.0f - spawn), 0.0f, 1.0f);
+                if (lt > 0.01f) {
+                    float inv = 1.0f - lt;
+                    float scale = 1.0f - inv * inv * inv;
+                    float sz = (float)GRID_GH_CELL * scale;
+                    float cx = (float)(GRID_GH_X0 + col * GRID_GH_PITCH) + (float)GRID_GH_CELL * 0.5f;
+                    float cy = (float)(GRID_GH_Y0 + row * GRID_GH_PITCH) + (float)GRID_GH_CELL * 0.5f;
+                    float rad = sz * 0.5f + (7.0f - sz * 0.5f) * lt;
+                    draw_grid_orb(c, rec, metric, today, selected, cx, cy, sz, rad, lt, 0.0f);
+                }
+            }
+        }
+    }
+
+    // Displayed-month orbs glide between Month calendar circles and GitHub squares
+    float num_a = clampf(1.0f - t * 2.5f, 0.0f, 1.0f);
+    for (int col = 0; col < ACTIVITY_GRID_WEEKS; ++col) {
+        for (int row = 0; row < 7; ++row) {
+            int idx = col * 7 + row;
+            const ActivityDayRecord *rec = &grid[idx];
+            if (rec->date.year != year || rec->date.month != month) continue;
+            int slot = (int)first_dow + (int)rec->date.day - 1;
+            int mcol = slot % 7;
+            int mrow = slot / 7;
+            float m_cx = (float)(GRID_M_X0 + mcol * GRID_M_COL_W) + (float)GRID_M_COL_W * 0.5f;
+            float m_cy = (float)(GRID_M_Y0 + mrow * GRID_M_ROW_PITCH) + (float)GRID_M_ORB * 0.5f;
+            float gh_cx = (float)(GRID_GH_X0 + col * GRID_GH_PITCH) + (float)GRID_GH_CELL * 0.5f;
+            float gh_cy = (float)(GRID_GH_Y0 + row * GRID_GH_PITCH) + (float)GRID_GH_CELL * 0.5f;
+            float cx = m_cx + (gh_cx - m_cx) * t;
+            float cy = m_cy + (gh_cy - m_cy) * t;
+            float sz = (float)GRID_M_ORB + ((float)GRID_GH_CELL - (float)GRID_M_ORB) * t;
+            float rad = 22.0f + (7.0f - 22.0f) * t;
+            draw_grid_orb(c, rec, metric, today, selected, cx, cy, sz, rad, 1.0f, num_a);
+        }
+    }
+
+    // Legend row at bottom of grid card
+    int ly = 516;
+    ui_font_draw(c, 464, ly + 1, "Less", 14, UI_FONT_REGULAR, COL_MUTED, 235, 0, false);
+    const Rgb swatches[4] = {
+        COL_GRID_EMPTY,
+        metric == ACT_METRIC_KCAL ? COL_KCAL_L1 : COL_TIME_L1,
+        metric == ACT_METRIC_KCAL ? COL_KCAL_L2 : COL_TIME_L2,
+        metric == ACT_METRIC_KCAL ? COL_KCAL_L3 : COL_TIME_L3,
+    };
+    for (int i = 0; i < 4; ++i) {
+        fill_round_rect(c, 508 + i * 22, ly, 16, 16, 4.0f, swatches[i], 255);
+    }
+    ui_font_draw(c, 602, ly + 1, "More", 14, UI_FONT_REGULAR, COL_MUTED, 235, 0, false);
+    stroke_round_rect(c, 668, ly, 16, 16, 4.0f, 2, COL_WHITE, 255);
+    ui_font_draw(c, 692, ly + 1, "Today", 14, UI_FONT_REGULAR, COL_MUTED, 235, 0, false);
+    stroke_round_rect(c, 758, ly, 16, 16, 4.0f, 2, COL_SKY, 255);
+    ui_font_draw(c, 782, ly + 1, "Selected", 14, UI_FONT_REGULAR, COL_MUTED, 235, 0, false);
+    const char *tap_hint = "Tap any day to log or edit";
+    int tw = ui_font_measure(tap_hint, 14, UI_FONT_REGULAR, false);
+    ui_font_draw(c, ACT_RIGHT_X + ACT_RIGHT_W - 22 - tw, ly + 1, tap_hint, 14,
+                 UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+}
+
+static void draw_activity_left_card(Canvas *c, const UiViewModel *vm, uint16_t year, uint8_t month,
+                                    ActivityDate today, ActivityDate selected,
+                                    const ActivityMonthSummary *ms, const ActivityDayRecord *sel_rec) {
+    const WorkoutSettings *s = &vm->workout->settings;
+    bool is_kcal = vm->activity_metric == ACT_METRIC_KCAL;
+    Rgb accent = is_kcal ? COL_AMBER : COL_GREEN_LIGHT;
+    group_box(c, ACT_LEFT_X, ACT_LEFT_Y, ACT_LEFT_W, ACT_LEFT_H);
+
+    // Month navigation row
+    action(c, ACT_PREV_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H, "<", COL_BTN, 20);
+    char mtitle[32];
+    snprintf(mtitle, sizeof(mtitle), "%s %u", activity_month_name(month), (unsigned)year);
+    ui_font_draw_centered(c, ACT_MONTH_LBL_X + ACT_MONTH_LBL_W / 2, ACT_NAV_Y + 10,
+                          mtitle, 19, UI_FONT_BOLD, COL_WHITE, 255, false);
+    action(c, ACT_NEXT_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H, ">", COL_BTN, 20);
+
+    // Metric toggle (Time | Calories)
+    action(c, ACT_METRIC_TIME_X, ACT_METRIC_Y, ACT_METRIC_W, ACT_METRIC_H, "Time",
+           !is_kcal ? COL_GREEN : COL_BTN, 17);
+    action(c, ACT_METRIC_KCAL_X, ACT_METRIC_Y, ACT_METRIC_W, ACT_METRIC_H, "Calories",
+           is_kcal ? (Rgb){168, 96, 12} : COL_BTN, 17);
+
+    // Monthly totals
+    char hero[40], sub[80], goal_line[80];
+    char hm_buf[24], kc_buf[24];
+    format_hm_short(ms->total_sec, hm_buf, sizeof(hm_buf));
+    format_kcal_whole(ms->total_kcal_tenths, kc_buf, sizeof(kc_buf));
+    if (is_kcal) {
+        snprintf(hero, sizeof(hero), "%s", kc_buf);
+        snprintf(sub, sizeof(sub), "%s active  *  %u active %s", hm_buf,
+                 (unsigned)ms->active_days, ms->active_days == 1u ? "day" : "days");
+        snprintf(goal_line, sizeof(goal_line), "Goal %u kcal/day  *  %u %s met",
+                 (unsigned)s->daily_kcal_goal, (unsigned)ms->kcal_goal_days,
+                 ms->kcal_goal_days == 1u ? "day" : "days");
+    } else {
+        snprintf(hero, sizeof(hero), "%s", hm_buf);
+        snprintf(sub, sizeof(sub), "%s  *  %u active %s", kc_buf,
+                 (unsigned)ms->active_days, ms->active_days == 1u ? "day" : "days");
+        snprintf(goal_line, sizeof(goal_line), "Goal %um/day  *  %u %s met",
+                 (unsigned)s->daily_time_goal_min, (unsigned)ms->time_goal_days,
+                 ms->time_goal_days == 1u ? "day" : "days");
+    }
+    ui_font_draw(c, 76, 266, hero, 34, UI_FONT_BOLD, COL_WHITE, 255, 328, true);
+    ui_font_draw(c, 76, 310, sub, 15, UI_FONT_REGULAR, COL_MUTED, 255, 328, false);
+    ui_font_draw(c, 76, 336, goal_line, 15, UI_FONT_SEMIBOLD, accent, 255, 328, false);
+
+    // Monthly active-days progress bar
+    fill_round_rect(c, 76, 366, 328, 10, 5.0f, COL_INSET, 255);
+    uint8_t goal_days = is_kcal ? ms->kcal_goal_days : ms->time_goal_days;
+    int fill_w = ms->days_in_month ? (int)((328u * (unsigned)goal_days) / (unsigned)ms->days_in_month) : 0;
+    if (goal_days > 0u && fill_w < 10) fill_w = 10;
+    if (fill_w > 328) fill_w = 328;
+    if (fill_w > 0) fill_round_rect(c, 76, 366, fill_w, 10, 5.0f, accent, 255);
+    char bar_lbl[64];
+    snprintf(bar_lbl, sizeof(bar_lbl), "%u / %u days hit %s goal",
+             (unsigned)goal_days, (unsigned)ms->days_in_month, is_kcal ? "calorie" : "time");
+    ui_font_draw(c, 76, 383, bar_lbl, 14, UI_FONT_REGULAR, COL_DIM, 235, 328, false);
+
+    // Selected day quick summary box
+    fill_round_rect(c, 76, 412, 328, 132, 10, (Rgb){16, 19, 23}, 255);
+    stroke_round_rect(c, 76, 412, 328, 132, 10, 1, COL_SKY, 90);
+    char dstr[40];
+    format_date_long(selected, dstr, sizeof(dstr));
+    ui_font_draw(c, 92, 424, dstr, 17, UI_FONT_BOLD, COL_WHITE, 255, 224, false);
+    if (activity_date_compare(selected, today) == 0) {
+        fill_round_rect(c, 326, 422, 64, 22, 11, COL_SKY, 48);
+        ui_font_draw_centered(c, 358, 427, "TODAY", 12, UI_FONT_BOLD, COL_SKY, 255, false);
+    }
+    if (sel_rec->total_sec > 0u || sel_rec->total_kcal_tenths > 0u) {
+        char dhm[24], dkc[24], dline[72];
+        format_hm_short(sel_rec->total_sec, dhm, sizeof(dhm));
+        format_kcal_whole(sel_rec->total_kcal_tenths, dkc, sizeof(dkc));
+        snprintf(dline, sizeof(dline), "%s  *  %s", dhm, dkc);
+        ui_font_draw(c, 92, 456, dline, 21, UI_FONT_BOLD, accent, 255, 300, true);
+        snprintf(dline, sizeof(dline), "%u %s  *  %u manual %s",
+                 (unsigned)sel_rec->ride_count, sel_rec->ride_count == 1u ? "ride" : "rides",
+                 (unsigned)sel_rec->manual_count, sel_rec->manual_count == 1u ? "log" : "logs");
+        ui_font_draw(c, 92, 488, dline, 15, UI_FONT_REGULAR, COL_MUTED, 255, 300, false);
+    } else {
+        ui_font_draw(c, 92, 460, "No activity logged", 18, UI_FONT_SEMIBOLD, COL_MUTED, 255, 300, false);
+        ui_font_draw(c, 92, 488, "Tap day or press A to log", 15, UI_FONT_REGULAR, COL_DIM, 235, 300, false);
+    }
+    ui_font_draw(c, 92, 518, "A: Open Day Detail  *  ZL: Log Entry", 13, UI_FONT_REGULAR, COL_BLUE_LIGHT, 235, 300, false);
+}
+
+typedef struct {
+    bool is_manual;
+    uint32_t entry_id;
+    char title[48];
+    char subtitle[72];
+    char right_top[28];
+    char right_sub[28];
+} DayRowItem;
+
+static unsigned collect_day_rows(const WorkoutState *w, const ActivityLog *log, ActivityDate date,
+                                 DayRowItem *out, unsigned cap) {
+    unsigned n = 0;
+    if (w) {
+        uint16_t hc = w->history.count > WORKOUT_MAX_HISTORY ? WORKOUT_MAX_HISTORY : w->history.count;
+        for (uint16_t i = 0; i < hc && n < cap; i++) {
+            const RideHistoryItem *it = &w->history.items[i];
+            if (it->timestamp_sec == 0ULL) continue;
+            if (activity_date_compare(activity_date_from_epoch(it->timestamp_sec), date) != 0) continue;
+            DayRowItem *r = &out[n++];
+            memset(r, 0, sizeof(*r));
+            r->is_manual = false;
+            snprintf(r->title, sizeof(r->title), "%s%s",
+                     it->mode == WORKOUT_MODE_INTERVALS ? "Intervals" : "Zone 2 Steady",
+                     it->completed_naturally ? "" : " (Early)");
+            char dt[24];
+            format_epoch_short(it->timestamp_sec, dt, sizeof(dt));
+            if (it->pulse.readings) {
+                snprintf(r->subtitle, sizeof(r->subtitle), "%s  *  %u avg / %u peak BPM",
+                         dt, (unsigned)it->pulse.mean_bpm, (unsigned)it->pulse.peak_bpm);
+            } else {
+                snprintf(r->subtitle, sizeof(r->subtitle), "%s  *  Recorded ride", dt);
+            }
+            workout_format_duration(it->active_sec, false, r->right_top, sizeof(r->right_top));
+            if (it->pulse.kcal_tenths > 0u) {
+                format_kcal_whole(it->pulse.kcal_tenths, r->right_sub, sizeof(r->right_sub));
+            } else {
+                snprintf(r->right_sub, sizeof(r->right_sub), "-- kcal");
+            }
+        }
+    }
+    if (log) {
+        uint16_t lc = log->count > ACTIVITY_MAX_ENTRIES ? ACTIVITY_MAX_ENTRIES : log->count;
+        for (uint16_t i = 0; i < lc && n < cap; i++) {
+            const ActivityEntry *e = &log->items[i];
+            if (activity_date_compare(e->date, date) != 0) continue;
+            DayRowItem *r = &out[n++];
+            memset(r, 0, sizeof(*r));
+            r->is_manual = true;
+            r->entry_id = e->id;
+            snprintf(r->title, sizeof(r->title), "%s", activity_mode_label(e->mode));
+            snprintf(r->subtitle, sizeof(r->subtitle), "Manual calorie & time entry");
+            format_hm_short((uint64_t)e->duration_min * 60ULL, r->right_top, sizeof(r->right_top));
+            format_kcal_whole(e->kcal_tenths, r->right_sub, sizeof(r->right_sub));
+        }
+    }
+    return n;
+}
+
+static void draw_day_detail_modal(Canvas *c, const UiViewModel *vm, ActivityDate today,
+                                  ActivityDate selected) {
+    const WorkoutState *w = vm->workout;
+    const WorkoutSettings *s = &w->settings;
+    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, 192);
+    panel(c, DD_X, DD_Y, DD_W, DD_H, 18, COL_CARD_DARK);
+    stroke_round_rect(c, DD_X, DD_Y, DD_W, DD_H, 18, 1, COL_SKY, 110);
+
+    char title[48];
+    format_date_long(selected, title, sizeof(title));
+    ui_font_draw(c, DD_X + 32, DD_Y + 20, title, 26, UI_FONT_BOLD, COL_WHITE, 255, 560, false);
+    bool is_future = vm->now_epoch_sec > 0ULL && activity_date_compare(selected, today) > 0;
+    const char *badge = activity_date_compare(selected, today) == 0 ? "TODAY" :
+                        (is_future ? "UPCOMING" : (activity_is_weekend(selected) ? "WEEKEND" : "DAY LOG"));
+    Rgb bcol = activity_date_compare(selected, today) == 0 ? COL_SKY :
+               (is_future ? COL_AMBER : COL_GREEN_LIGHT);
+    int bw = ui_font_measure(badge, 14, UI_FONT_BOLD, false) + 28;
+    fill_round_rect(c, DD_X + DD_W - 32 - bw, DD_Y + 22, bw, 28, 14, bcol, 44);
+    ui_font_draw_centered(c, DD_X + DD_W - 32 - bw / 2, DD_Y + 29, badge, 14, UI_FONT_BOLD, bcol, 255, false);
+
+    ActivityDayRecord rec;
+    activity_resolve_day(selected, &w->history, vm->activity,
+                         s->daily_time_goal_min, s->daily_kcal_goal, &rec);
+
+    // Combined Time & Calorie Goal Strip
+    group_box(c, DD_X + 32, DD_Y + 62, DD_W - 64, 76);
+    char hm[24], kc[24], line[72];
+    format_hm_short(rec.total_sec, hm, sizeof(hm));
+    format_kcal_whole(rec.total_kcal_tenths, kc, sizeof(kc));
+    snprintf(line, sizeof(line), "Time: %s / %um%s", hm, (unsigned)s->daily_time_goal_min,
+             rec.time_goal_met ? "  (Met)" : "");
+    ui_font_draw(c, DD_X + 52, DD_Y + 76, line, 18, UI_FONT_BOLD,
+                 rec.time_goal_met ? COL_GREEN_LIGHT : COL_WHITE, 255, 350, true);
+    float tf = s->daily_time_goal_min ? clampf((float)rec.total_sec / ((float)s->daily_time_goal_min * 60.0f), 0.0f, 1.0f) : 0.0f;
+    fill_round_rect(c, DD_X + 52, DD_Y + 110, 344, 10, 5.0f, COL_INSET, 255);
+    if (tf > 0.0f) fill_round_rect(c, DD_X + 52, DD_Y + 110, (int)(344.0f * tf + 0.5f), 10, 5.0f, COL_GREEN_HI, 255);
+
+    snprintf(line, sizeof(line), "Calories: %s / %u%s", kc, (unsigned)s->daily_kcal_goal,
+             rec.kcal_goal_met ? "  (Met)" : "");
+    ui_font_draw(c, DD_X + 436, DD_Y + 76, line, 18, UI_FONT_BOLD,
+                 rec.kcal_goal_met ? COL_AMBER : COL_WHITE, 255, 360, true);
+    float kf = s->daily_kcal_goal ? clampf((float)rec.total_kcal_tenths / ((float)s->daily_kcal_goal * 10.0f), 0.0f, 1.0f) : 0.0f;
+    fill_round_rect(c, DD_X + 436, DD_Y + 110, 344, 10, 5.0f, COL_INSET, 255);
+    if (kf > 0.0f) fill_round_rect(c, DD_X + 436, DD_Y + 110, (int)(344.0f * kf + 0.5f), 10, 5.0f, COL_AMBER, 255);
+
+    // Entries list
+    DayRowItem rows_data[64];
+    unsigned count = collect_day_rows(w, vm->activity, selected, rows_data, 64);
+    snprintf(line, sizeof(line), "Logged Entries (%u)", count);
+    ui_font_draw(c, DD_X + 32, DD_Y + 150, line, 16, UI_FONT_BOLD, COL_BLUE_LIGHT, 255, 400, false);
+
+    if (count == 0u) {
+        group_box(c, DD_X + 32, DD_LIST_Y0, DD_W - 64, 248);
+        ui_font_draw_centered(c, DD_X + DD_W / 2, DD_LIST_Y0 + 90,
+                              "No rides or calorie logs for this day", 20, UI_FONT_SEMIBOLD, COL_MUTED, 255, false);
+        ui_font_draw_centered(c, DD_X + DD_W / 2, DD_LIST_Y0 + 128,
+                              is_future ? "Entries can only be logged for today or past dates."
+                                        : "Use + Log Entry or Quick Log below to record activity.",
+                              16, UI_FONT_REGULAR, COL_DIM, 235, false);
+    } else {
+        unsigned first = first_visible(vm->day_detail_scroll, count, UI_DAY_DETAIL_ROWS);
+        for (unsigned i = 0; i < UI_DAY_DETAIL_ROWS && first + i < count; ++i) {
+            const DayRowItem *r = &rows_data[first + i];
+            int ry = DD_LIST_Y0 + (int)i * DD_ROW_DY;
+            group_box(c, DD_X + 32, ry, DD_W - 64, DD_ROW_H);
+            Rgb pcol = r->is_manual ? COL_SKY : COL_GREEN_HI;
+            fill_round_rect(c, DD_X + 46, ry + 15, 58, 26, 13, pcol, 44);
+            ui_font_draw_centered(c, DD_X + 75, ry + 21, r->is_manual ? "LOG" : "RIDE", 13,
+                                  UI_FONT_BOLD, pcol, 255, false);
+            ui_font_draw(c, DD_X + 118, ry + 8, r->title, 18, UI_FONT_SEMIBOLD, COL_WHITE, 255, 360, false);
+            ui_font_draw(c, DD_X + 118, ry + 32, r->subtitle, 14, UI_FONT_REGULAR, COL_MUTED, 255, 380, false);
+            int rx_right = r->is_manual ? (DD_EDIT_X - 18) : (DD_X + DD_W - 48);
+            int tw1 = ui_font_measure(r->right_top, 18, UI_FONT_BOLD, true);
+            int tw2 = ui_font_measure(r->right_sub, 14, UI_FONT_SEMIBOLD, true);
+            ui_font_draw(c, rx_right - tw1, ry + 8, r->right_top, 18, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, 0, true);
+            ui_font_draw(c, rx_right - tw2, ry + 32, r->right_sub, 14, UI_FONT_SEMIBOLD, COL_AMBER, 255, 0, true);
+            if (r->is_manual) {
+                action(c, DD_EDIT_X, ry + 8, DD_EDIT_W, 40, "Edit", COL_BTN, 16);
+                action(c, DD_DEL_X, ry + 8, DD_DEL_W, 40, "Del", (Rgb){106, 25, 28}, 16);
+            }
+        }
+        scroll_thumb(c, DD_X + DD_W - 22, DD_LIST_Y0, UI_DAY_DETAIL_ROWS * DD_ROW_DY - 8,
+                     count, UI_DAY_DETAIL_ROWS, (float)first);
+    }
+
+    // Action row
+    char quick_lbl[48];
+    snprintf(quick_lbl, sizeof(quick_lbl), "Quick Log %um / %u kcal",
+             (unsigned)s->daily_time_goal_min, (unsigned)s->daily_kcal_goal);
+    action(c, DD_ADD_X, DD_BTN_Y, DD_ADD_W, DD_BTN_H, "+ Log Entry",
+           is_future ? COL_INSET : COL_GREEN, 18);
+    action(c, DD_QUICK_X, DD_BTN_Y, DD_QUICK_W, DD_BTN_H, quick_lbl,
+           is_future ? COL_INSET : (Rgb){27, 73, 101}, 17);
+    action(c, DD_CLOSE_X, DD_BTN_Y, DD_CLOSE_W, DD_BTN_H, "Close", COL_BTN, 18);
+}
+
+static void draw_modal_stepper(Canvas *c, int x, int y, int w, int h, int minus_x, int btn_w,
+                               int val_x, int val_w, int plus_x, const char *label,
+                               const char *value, bool focused) {
+    ui_font_draw(c, x + 8, y + (h - 19) / 2, label, 19, UI_FONT_SEMIBOLD,
+                 focused ? COL_GREEN_LIGHT : COL_WHITE, 255, minus_x - x - 16, false);
+    int box_w = plus_x + btn_w - minus_x;
+    fill_round_rect(c, minus_x, y, box_w, h, 7, COL_INSET, 255);
+    stroke_round_rect(c, minus_x, y, box_w, h, 7, 1, COL_BORDER, 255);
+    fill_rect(c, minus_x + btn_w, y + 7, 1, h - 14, COL_BORDER, 255);
+    fill_rect(c, plus_x, y + 7, 1, h - 14, COL_BORDER, 255);
+    ui_font_draw_centered(c, minus_x + btn_w / 2, y + (h - 24) / 2, "-", 24, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, plus_x + btn_w / 2, y + (h - 24) / 2, "+", 24, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, val_x + val_w / 2, y + (h - 19) / 2, value, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, true);
+    if (focused) focus_ring(c, x, y, w, h, 1.0f);
+}
+
+static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm) {
+    const WorkoutState *w = vm->workout;
+    const WorkoutSettings *s = &w->settings;
+    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, 204);
+    panel(c, ME_X, ME_Y, ME_W, ME_H, 18, COL_CARD_DARK);
+    stroke_round_rect(c, ME_X, ME_Y, ME_W, ME_H, 18, 1, COL_GREEN_LIGHT, 110);
+
+    const char *title = vm->edit_entry_id ? "Edit Calorie & Time Entry" : "Log Calorie & Time Entry";
+    ui_font_draw_centered(c, ME_X + ME_W / 2, ME_Y + 22, title, 25, UI_FONT_BOLD, COL_WHITE, 255, false);
+
+    char dval[40], dur_val[24], kc_val[24];
+    ActivityDate d = activity_date_valid(vm->draft_date) ? vm->draft_date : activity_date_from_epoch(vm->now_epoch_sec);
+    format_date_long(d, dval, sizeof(dval));
+    snprintf(dur_val, sizeof(dur_val), "%um", (unsigned)vm->draft_duration_min);
+    snprintf(kc_val, sizeof(kc_val), "%u kcal", (unsigned)vm->draft_kcal);
+
+    const char *labels[MANUAL_ROWS] = {"Date", "Activity Type", "Duration", "Calories"};
+    const char *vals[MANUAL_ROWS] = {dval, activity_mode_label(vm->draft_mode), dur_val, kc_val};
+    for (unsigned r = 0; r < MANUAL_ROWS; ++r) {
+        int ry = ME_ROW_Y0 + (int)r * ME_ROW_DY;
+        draw_modal_stepper(c, ME_ROW_X, ry, ME_ROW_W, ME_ROW_H, ME_MINUS_X, ME_BTN_W,
+                           ME_VAL_X, ME_VAL_W, ME_PLUS_X, labels[r], vals[r], vm->modal_focus == r);
+    }
+
+    // Quick presets
+    static const uint16_t DUR_PRE[3] = {30, 45, 60};
+    static const char *const DUR_LBL[3] = {"30m", "45m", "60m"};
+    for (int i = 0; i < 3; ++i) {
+        bool active = vm->draft_duration_min == DUR_PRE[i];
+        action(c, ME_ROW_X + i * 96, ME_PRE_Y, ME_DUR_W, ME_PRE_H, DUR_LBL[i],
+               active ? COL_GREEN : COL_BTN, 16);
+    }
+    static const uint16_t KCAL_PRE[3] = {150, 300, 450};
+    static const char *const KCAL_LBL[3] = {"150 kcal", "300 kcal", "450 kcal"};
+    for (int i = 0; i < 3; ++i) {
+        bool active = vm->draft_kcal == KCAL_PRE[i];
+        action(c, 602 + i * 126, ME_PRE_Y, ME_KCAL_W, ME_PRE_H, KCAL_LBL[i],
+               active ? (Rgb){168, 96, 12} : COL_BTN, 16);
+    }
+
+    // Live day preview or inline error
+    if (vm->modal_error[0]) {
+        fill_round_rect(c, ME_ROW_X, 442, ME_ROW_W, 84, 10, (Rgb){72, 22, 24}, 255);
+        stroke_round_rect(c, ME_ROW_X, 442, ME_ROW_W, 84, 10, 1, COL_RED, 210);
+        ui_font_draw_centered(c, ME_X + ME_W / 2, 474, vm->modal_error, 18, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    } else {
+        ActivityDayRecord existing;
+        activity_resolve_day(d, &w->history, vm->activity,
+                             s->daily_time_goal_min, s->daily_kcal_goal, &existing);
+        uint64_t new_sec = existing.total_sec + (uint64_t)vm->draft_duration_min * 60ULL;
+        uint32_t new_kcal = existing.total_kcal_tenths + (uint32_t)vm->draft_kcal * 10u;
+        if (vm->edit_entry_id) {
+            const ActivityEntry *orig = activity_find_entry(vm->activity, vm->edit_entry_id);
+            if (orig && activity_date_compare(orig->date, d) == 0) {
+                uint64_t old_s = (uint64_t)orig->duration_min * 60ULL;
+                new_sec = new_sec > old_s ? (new_sec - old_s) : 0ULL;
+                new_kcal = new_kcal > orig->kcal_tenths ? (new_kcal - orig->kcal_tenths) : 0u;
+            }
+        }
+        char hm[24], kc[24], l1[84], l2[96];
+        format_hm_short(new_sec, hm, sizeof(hm));
+        format_kcal_whole(new_kcal, kc, sizeof(kc));
+        snprintf(l1, sizeof(l1), "Entry: %um  *  %u kcal  (%s)",
+                 (unsigned)vm->draft_duration_min, (unsigned)vm->draft_kcal, activity_mode_label(vm->draft_mode));
+        snprintf(l2, sizeof(l2), "Day total after save: %s / %um  *  %s / %u kcal",
+                 hm, (unsigned)s->daily_time_goal_min, kc, (unsigned)s->daily_kcal_goal);
+        fill_round_rect(c, ME_ROW_X, 442, ME_ROW_W, 84, 10, (Rgb){20, 36, 25}, 255);
+        stroke_round_rect(c, ME_ROW_X, 442, ME_ROW_W, 84, 10, 1, COL_GREEN_LIGHT, 90);
+        ui_font_draw_centered(c, ME_X + ME_W / 2, 458, l1, 18, UI_FONT_BOLD, COL_WHITE, 255, false);
+        ui_font_draw_centered(c, ME_X + ME_W / 2, 488, l2, 16, UI_FONT_REGULAR, (Rgb){226, 243, 228}, 255, false);
+    }
+
+    action(c, ME_CANCEL_X, ME_BTN_Y, ME_CANCEL_W, ME_BTN_H, "Cancel", COL_BTN, 19);
+    action(c, ME_SAVE_X, ME_BTN_Y, ME_SAVE_W, ME_BTN_H, "Save Entry", COL_GREEN, 19);
+}
+
+static void draw_goals_modal(Canvas *c, const UiViewModel *vm) {
+    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, 204);
+    panel(c, GL_X, GL_Y, GL_W, GL_H, 18, COL_CARD_DARK);
+    stroke_round_rect(c, GL_X, GL_Y, GL_W, GL_H, 18, 1, COL_AMBER, 120);
+    ui_font_draw_centered(c, GL_X + GL_W / 2, GL_Y + 24, "Daily Activity Goals", 25, UI_FONT_BOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, GL_X + GL_W / 2, GL_Y + 60,
+                          "Sets 100% target for heatmap intensity & daily progress bars",
+                          16, UI_FONT_REGULAR, COL_MUTED, 255, false);
+
+    char tval[24], kval[24];
+    snprintf(tval, sizeof(tval), "%u min", (unsigned)vm->draft_time_goal_min);
+    snprintf(kval, sizeof(kval), "%u kcal", (unsigned)vm->draft_kcal_goal);
+    draw_modal_stepper(c, GL_ROW_X, GL_ROW_Y0, GL_ROW_W, GL_ROW_H, GL_MINUS_X, GL_BTN_W,
+                       GL_VAL_X, GL_VAL_W, GL_PLUS_X, "Daily Time Goal", tval, vm->modal_focus == GOALS_ROW_TIME);
+    draw_modal_stepper(c, GL_ROW_X, GL_ROW_Y0 + GL_ROW_DY, GL_ROW_W, GL_ROW_H, GL_MINUS_X, GL_BTN_W,
+                       GL_VAL_X, GL_VAL_W, GL_PLUS_X, "Daily Calorie Goal", kval, vm->modal_focus == GOALS_ROW_KCAL);
+
+    action(c, GL_CANCEL_X, GL_BTN_Y, GL_CANCEL_W, GL_BTN_H, "Cancel", COL_BTN, 19);
+    action(c, GL_SAVE_X, GL_BTN_Y, GL_SAVE_W, GL_BTN_H, "Save Goals", COL_GREEN, 19);
+}
+
+static void draw_history_screen(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
+    const WorkoutState *w = vm->workout;
+    float offset = anim->scroll.value;
+    uint16_t year = 2025;
+    uint8_t month = 1;
+    ActivityDate today = {2025, 1, 1}, selected = {2025, 1, 1};
+    resolve_view_calendar(vm, &year, &month, &today, &selected);
+
+    panel(c, SUB_X, SUB_Y - 8, SUB_W, SUB_H + 8, 16, COL_CARD_DARK);
+    ui_font_draw(c, 60, 77, "Activity & Rides", 24, UI_FONT_BOLD, COL_WHITE, 255, 320, false);
+
+    // 3-way view tabs: Rides | Month | GitHub
+    fill_round_rect(c, HTAB_BG_X, HTAB_BG_Y, HTAB_BG_W, HTAB_BG_H, 10, (Rgb){26, 28, 32}, 255);
+    stroke_round_rect(c, HTAB_BG_X, HTAB_BG_Y, HTAB_BG_W, HTAB_BG_H, 10, 1, COL_WHITE, 28);
+    const int tab_x[3] = {HTAB_LIST_X, HTAB_MONTH_X, HTAB_GH_X};
+    const char *tab_lbl[3] = {"Rides", "Month", "GitHub"};
+    for (int i = 0; i < 3; ++i) {
+        bool active = ((int)vm->history_view == i);
+        if (active) fill_round_rect(c, tab_x[i], HTAB_Y, HTAB_W, HTAB_H, 7, COL_GREEN, 255);
+        ui_font_draw_centered(c, tab_x[i] + HTAB_W / 2, HTAB_Y + 8, tab_lbl[i], 16,
+                              UI_FONT_SEMIBOLD, active ? COL_WHITE : COL_MUTED, 255, false);
+    }
+
+    char label[144];
+    if (vm->history_view == HIST_VIEW_LIST) {
+        uint32_t rides, minutes;
+        workout_weekly_stats(&w->history, vm->now_epoch_sec, &rides, &minutes);
+        const LifetimeStats *lt = &w->history.lifetime;
+        unsigned all_min = (unsigned)((lt->total_active_sec + 30ULL) / 60ULL);
+        if (lt->total_rides > 0u) {
+            snprintf(label, sizeof(label), "All-time: %u %s (%u min)  *  Last 7d: %u %s, %u min",
+                     (unsigned)lt->total_rides, lt->total_rides == 1 ? "ride" : "rides", all_min,
+                     (unsigned)rides, rides == 1 ? "ride" : "rides", (unsigned)minutes);
+        } else {
+            snprintf(label, sizeof(label), "%u saved  *  %u %s and %u active min in the last 7 days",
+                     (unsigned)w->history.count, (unsigned)rides, rides == 1 ? "ride" : "rides", (unsigned)minutes);
+        }
+        ui_font_draw(c, 60, 108, label, 15, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 790, false);
+        if (!w->history.count) {
+            ui_font_draw_centered(c, 640, 291, "No completed rides yet", 26, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+            ui_font_draw_centered(c, 640, 339, "Complete a ride or switch to Month / GitHub view to log calories & time.",
+                                  18, UI_FONT_REGULAR, COL_MUTED, 255, false);
+        } else {
+            Canvas rows = list_surface(c, SUB_LIST_Y0, SUB_VISIBLE * SUB_ROW_DY - 8);
+            unsigned first = (unsigned)offset;
+            for (unsigned i = first; i < w->history.count && i <= first + SUB_VISIBLE && rows.fb; ++i) {
+                const RideHistoryItem *it = &w->history.items[i];
+                int ry = (int)(i * SUB_ROW_DY) - (int)(offset * SUB_ROW_DY + 0.5f);
+                if (ry >= rows.h) break;
+                group_box(&rows, 60, ry, SUB_W - 48, SUB_ROW_H);
+                snprintf(label, sizeof(label), "%s%s", it->mode == WORKOUT_MODE_INTERVALS ? "Intervals" : "Zone 2 Steady",
+                         it->completed_naturally ? "" : " (Ended Early)");
+                ui_font_draw(&rows, 82, ry + 9, label, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, 320, false);
+                char date[32];
+                format_epoch_short(it->timestamp_sec, date, sizeof(date));
+                if (it->quests_completed)
+                    snprintf(label, sizeof(label), "%s * %u %s", date, (unsigned)it->quests_completed,
+                             it->quests_completed == 1 ? "side-quest" : "side-quests");
+                else snprintf(label, sizeof(label), "%s", date);
+                ui_font_draw(&rows, 82, ry + 35, label, 16, UI_FONT_REGULAR, COL_MUTED, 255, 330, false);
+                if (it->pulse.readings) {
+                    char summary[140];
+                    format_pulse_summary(&it->pulse, summary, sizeof(summary));
+                    ui_font_draw(&rows, 425, ry + 22, summary, 16, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 625, false);
+                }
+                char duration[24];
+                workout_format_duration(it->active_sec, false, duration, sizeof(duration));
+                int width = ui_font_measure(duration, 24, UI_FONT_BOLD, true);
+                ui_font_draw(&rows, 1197 - width, ry + 18, duration, 24, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, 0, true);
+            }
+            scroll_thumb(c, 1228, SUB_LIST_Y0, rows.h, w->history.count, SUB_VISIBLE, offset);
+            action(c, SUB_CLEAR_X, SUB_BTN_Y, SUB_CLEAR_W, SUB_BTN_H,
+                   w->clear_history_pending ? "Press Again to Clear" : "Clear History",
+                   w->clear_history_pending ? COL_DANGER : (Rgb){106, 25, 28}, 19);
+        }
+        action(c, HIST_LOG_X, SUB_BTN_Y, HIST_LOG_W, SUB_BTN_H, "+ Log Entry", (Rgb){27, 73, 101}, 19);
+        action(c, HIST_GOALS_X, SUB_BTN_Y, HIST_GOALS_W, SUB_BTN_H, "Goals", COL_BTN, 19);
+        action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_GREEN, 19);
+    } else {
+        snprintf(label, sizeof(label), "Daily calorie & time tracker  *  Combines recorded rides + manual logs");
+        ui_font_draw(c, 60, 108, label, 15, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 790, false);
+
+        ActivityDate grid_start = activity_grid_start(year, month);
+        ActivityDayRecord grid[ACTIVITY_GRID_DAYS];
+        activity_resolve_range(grid_start, ACTIVITY_GRID_DAYS, &w->history, vm->activity,
+                               w->settings.daily_time_goal_min, w->settings.daily_kcal_goal, grid);
+        ActivityMonthSummary ms;
+        activity_resolve_month(year, month, &w->history, vm->activity,
+                               w->settings.daily_time_goal_min, w->settings.daily_kcal_goal, &ms);
+        ActivityDayRecord sel_rec;
+        activity_resolve_day(selected, &w->history, vm->activity,
+                             w->settings.daily_time_goal_min, w->settings.daily_kcal_goal, &sel_rec);
+
+        draw_activity_left_card(c, vm, year, month, today, selected, &ms, &sel_rec);
+        draw_activity_grid_card(c, vm, anim->grid_morph.value, year, month, today, selected, grid, grid_start);
+
+        action(c, ACT_BTN_LOG_X, SUB_BTN_Y, ACT_BTN_LOG_W, SUB_BTN_H, "+ Log Entry", (Rgb){27, 73, 101}, 18);
+        action(c, ACT_BTN_DAY_X, SUB_BTN_Y, ACT_BTN_DAY_W, SUB_BTN_H, "Day Details", COL_BTN, 18);
+        action(c, ACT_BTN_GOALS_X, SUB_BTN_Y, ACT_BTN_GOALS_W, SUB_BTN_H, "Goals", COL_BTN, 18);
+        action(c, ACT_BTN_TOGGLE_X, SUB_BTN_Y, ACT_BTN_TOGGLE_W, SUB_BTN_H,
+               vm->history_view == HIST_VIEW_GITHUB ? "Month View" : "GitHub Grid", COL_BTN, 18);
+        action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_GREEN, 19);
+    }
+
+    if (vm->hist_modal == HIST_MODAL_DAY_DETAIL) {
+        draw_day_detail_modal(c, vm, today, selected);
+    } else if (vm->hist_modal == HIST_MODAL_MANUAL_ENTRY) {
+        draw_manual_entry_modal(c, vm);
+    } else if (vm->hist_modal == HIST_MODAL_GOALS) {
+        draw_goals_modal(c, vm);
+    }
 }
 
 static Rgb segment_color(PhaseType type) {
@@ -1558,9 +2266,138 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
         return UI_HIT_NONE;
     }
     if (w->screen == SCREEN_HISTORY) {
-        if (w->history.count > 0u && in_rect(x, y, SUB_CLEAR_X, SUB_BTN_Y, SUB_CLEAR_W, SUB_BTN_H))
-            return UI_HIT_HISTORY_CLEAR;
+        if (vm->hist_modal == HIST_MODAL_DAY_DETAIL) {
+            ActivityDate today = {2025, 1, 1}, selected = {2025, 1, 1};
+            resolve_view_calendar(vm, NULL, NULL, &today, &selected);
+            bool is_future = vm->now_epoch_sec > 0ULL && activity_date_compare(selected, today) > 0;
+            if (!is_future && in_rect(x, y, DD_ADD_X, DD_BTN_Y, DD_ADD_W, DD_BTN_H)) return UI_HIT_DAY_ADD;
+            if (!is_future && in_rect(x, y, DD_QUICK_X, DD_BTN_Y, DD_QUICK_W, DD_BTN_H)) return UI_HIT_DAY_QUICK_LOG;
+            if (in_rect(x, y, DD_CLOSE_X, DD_BTN_Y, DD_CLOSE_W, DD_BTN_H)) return UI_HIT_DAY_CLOSE;
+            DayRowItem rows_data[64];
+            unsigned count = collect_day_rows(w, vm->activity, selected, rows_data, 64);
+            unsigned first = first_visible(vm->day_detail_scroll, count, UI_DAY_DETAIL_ROWS);
+            for (unsigned i = 0; i < UI_DAY_DETAIL_ROWS && first + i < count; ++i) {
+                const DayRowItem *r = &rows_data[first + i];
+                if (!r->is_manual) continue;
+                int ry = DD_LIST_Y0 + (int)i * DD_ROW_DY;
+                if (in_rect(x, y, DD_EDIT_X, ry + 8, DD_EDIT_W, 40)) {
+                    if (arg_out) *arg_out = r->entry_id;
+                    return UI_HIT_DAY_EDIT;
+                }
+                if (in_rect(x, y, DD_DEL_X, ry + 8, DD_DEL_W, 40)) {
+                    if (arg_out) *arg_out = r->entry_id;
+                    return UI_HIT_DAY_DELETE;
+                }
+            }
+            return UI_HIT_NONE;
+        }
+        if (vm->hist_modal == HIST_MODAL_MANUAL_ENTRY) {
+            for (unsigned r = 0; r < MANUAL_ROWS; ++r) {
+                int ry = ME_ROW_Y0 + (int)r * ME_ROW_DY;
+                if (in_rect(x, y, ME_MINUS_X, ry, ME_BTN_W, ME_ROW_H)) {
+                    if (arg_out) *arg_out = r;
+                    return UI_HIT_MANUAL_MINUS;
+                }
+                if (in_rect(x, y, ME_PLUS_X, ry, ME_BTN_W, ME_ROW_H)) {
+                    if (arg_out) *arg_out = r;
+                    return UI_HIT_MANUAL_PLUS;
+                }
+            }
+            if (in_rect(x, y, ME_ROW_X + 0 * 96, ME_PRE_Y, ME_DUR_W, ME_PRE_H)) return UI_HIT_MANUAL_DUR_30;
+            if (in_rect(x, y, ME_ROW_X + 1 * 96, ME_PRE_Y, ME_DUR_W, ME_PRE_H)) return UI_HIT_MANUAL_DUR_45;
+            if (in_rect(x, y, ME_ROW_X + 2 * 96, ME_PRE_Y, ME_DUR_W, ME_PRE_H)) return UI_HIT_MANUAL_DUR_60;
+            if (in_rect(x, y, 602 + 0 * 126, ME_PRE_Y, ME_KCAL_W, ME_PRE_H)) return UI_HIT_MANUAL_KCAL_150;
+            if (in_rect(x, y, 602 + 1 * 126, ME_PRE_Y, ME_KCAL_W, ME_PRE_H)) return UI_HIT_MANUAL_KCAL_300;
+            if (in_rect(x, y, 602 + 2 * 126, ME_PRE_Y, ME_KCAL_W, ME_PRE_H)) return UI_HIT_MANUAL_KCAL_450;
+            if (in_rect(x, y, ME_CANCEL_X, ME_BTN_Y, ME_CANCEL_W, ME_BTN_H)) return UI_HIT_MANUAL_CANCEL;
+            if (in_rect(x, y, ME_SAVE_X, ME_BTN_Y, ME_SAVE_W, ME_BTN_H)) return UI_HIT_MANUAL_SAVE;
+            return UI_HIT_NONE;
+        }
+        if (vm->hist_modal == HIST_MODAL_GOALS) {
+            for (unsigned r = 0; r < GOALS_ROWS; ++r) {
+                int ry = GL_ROW_Y0 + (int)r * GL_ROW_DY;
+                if (in_rect(x, y, GL_MINUS_X, ry, GL_BTN_W, GL_ROW_H)) {
+                    if (arg_out) *arg_out = r;
+                    return UI_HIT_GOALS_MINUS;
+                }
+                if (in_rect(x, y, GL_PLUS_X, ry, GL_BTN_W, GL_ROW_H)) {
+                    if (arg_out) *arg_out = r;
+                    return UI_HIT_GOALS_PLUS;
+                }
+            }
+            if (in_rect(x, y, GL_CANCEL_X, GL_BTN_Y, GL_CANCEL_W, GL_BTN_H)) return UI_HIT_GOALS_CANCEL;
+            if (in_rect(x, y, GL_SAVE_X, GL_BTN_Y, GL_SAVE_W, GL_BTN_H)) return UI_HIT_GOALS_SAVE;
+            return UI_HIT_NONE;
+        }
+
+        // 3-way tab switcher
+        if (in_rect(x, y, HTAB_LIST_X, HTAB_Y, HTAB_W, HTAB_H)) return UI_HIT_HIST_TAB_LIST;
+        if (in_rect(x, y, HTAB_MONTH_X, HTAB_Y, HTAB_W, HTAB_H)) return UI_HIT_HIST_TAB_MONTH;
+        if (in_rect(x, y, HTAB_GH_X, HTAB_Y, HTAB_W, HTAB_H)) return UI_HIT_HIST_TAB_GITHUB;
         if (in_rect(x, y, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H)) return UI_HIT_SUBVIEW_BACK;
+
+        if (vm->history_view == HIST_VIEW_LIST) {
+            if (w->history.count > 0u && in_rect(x, y, SUB_CLEAR_X, SUB_BTN_Y, SUB_CLEAR_W, SUB_BTN_H))
+                return UI_HIT_HISTORY_CLEAR;
+            if (in_rect(x, y, HIST_LOG_X, SUB_BTN_Y, HIST_LOG_W, SUB_BTN_H)) return UI_HIT_ACT_LOG_ENTRY;
+            if (in_rect(x, y, HIST_GOALS_X, SUB_BTN_Y, HIST_GOALS_W, SUB_BTN_H)) return UI_HIT_ACT_GOALS;
+            return UI_HIT_NONE;
+        }
+
+        // Month / GitHub left panel + bottom bar
+        if (in_rect(x, y, ACT_PREV_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H)) return UI_HIT_ACT_PREV_MONTH;
+        if (in_rect(x, y, ACT_NEXT_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H)) return UI_HIT_ACT_NEXT_MONTH;
+        if (in_rect(x, y, ACT_MONTH_LBL_X, ACT_NAV_Y, ACT_MONTH_LBL_W, ACT_NAV_H)) return UI_HIT_ACT_TODAY_MONTH;
+        if (in_rect(x, y, ACT_METRIC_TIME_X, ACT_METRIC_Y, ACT_METRIC_W, ACT_METRIC_H)) return UI_HIT_ACT_METRIC_TIME;
+        if (in_rect(x, y, ACT_METRIC_KCAL_X, ACT_METRIC_Y, ACT_METRIC_W, ACT_METRIC_H)) return UI_HIT_ACT_METRIC_KCAL;
+        if (in_rect(x, y, ACT_BTN_LOG_X, SUB_BTN_Y, ACT_BTN_LOG_W, SUB_BTN_H)) return UI_HIT_ACT_LOG_ENTRY;
+        if (in_rect(x, y, ACT_BTN_DAY_X, SUB_BTN_Y, ACT_BTN_DAY_W, SUB_BTN_H)) return UI_HIT_ACT_DAY_DETAILS;
+        if (in_rect(x, y, ACT_BTN_GOALS_X, SUB_BTN_Y, ACT_BTN_GOALS_W, SUB_BTN_H)) return UI_HIT_ACT_GOALS;
+        if (in_rect(x, y, ACT_BTN_TOGGLE_X, SUB_BTN_Y, ACT_BTN_TOGGLE_W, SUB_BTN_H)) return UI_HIT_ACT_TOGGLE_GRID;
+        if (in_rect(x, y, 76, 412, 328, 132)) return UI_HIT_ACT_DAY_DETAILS;
+
+        // Grid day hit testing (returns index 0..111 into 16-week grid)
+        uint16_t year = 2025;
+        uint8_t month = 1;
+        resolve_view_calendar(vm, &year, &month, NULL, NULL);
+        ActivityDate grid_start = activity_grid_start(year, month);
+        ActivityDate month_end = {year, month, activity_days_in_month(year, month)};
+        if (vm->history_view == HIST_VIEW_MONTH) {
+            int lx = x - GRID_M_X0;
+            int ly = y - GRID_M_Y0;
+            if (lx >= 0 && ly >= 0) {
+                int col = lx / GRID_M_COL_W;
+                int row = ly / GRID_M_ROW_PITCH;
+                uint8_t nrows = activity_month_rows(year, month);
+                if (col >= 0 && col < 7 && row >= 0 && row < (int)nrows) {
+                    int first_dow = (int)activity_day_of_week((ActivityDate){year, month, 1});
+                    int dom = row * 7 + col - first_dow + 1;
+                    if (dom >= 1 && dom <= (int)month_end.day) {
+                        ActivityDate tapped = {year, month, (uint8_t)dom};
+                        int32_t idx = activity_date_to_days(tapped) - activity_date_to_days(grid_start);
+                        if (idx >= 0 && idx < ACTIVITY_GRID_DAYS) {
+                            if (arg_out) *arg_out = (unsigned)idx;
+                            return UI_HIT_ACT_CELL;
+                        }
+                    }
+                }
+            }
+        } else {
+            int gx = x - GRID_GH_X0;
+            int gy = y - GRID_GH_Y0;
+            if (gx >= 0 && gy >= 0) {
+                int col = gx / GRID_GH_PITCH;
+                int row = gy / GRID_GH_PITCH;
+                if (col >= 0 && col < ACTIVITY_GRID_WEEKS && row >= 0 && row < 7) {
+                    int idx = col * 7 + row;
+                    ActivityDate tapped = activity_date_add_days(grid_start, idx);
+                    if (activity_date_compare(tapped, month_end) <= 0) {
+                        if (arg_out) *arg_out = (unsigned)idx;
+                        return UI_HIT_ACT_CELL;
+                    }
+                }
+            }
+        }
         return UI_HIT_NONE;
     }
     if (w->screen == SCREEN_TRACKER) {
@@ -1609,7 +2446,7 @@ void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t
     if (scr == SCREEN_SETUP) draw_setup_screen(&c, vm, anim);
     else if (scr == SCREEN_HEARTBEAT) draw_heartbeat_screen(&c, vm, anim);
     else if (scr == SCREEN_EVENTS) draw_events_screen(&c, vm, anim->scroll.value);
-    else if (scr == SCREEN_HISTORY) draw_history_screen(&c, vm, anim->scroll.value);
+    else if (scr == SCREEN_HISTORY) draw_history_screen(&c, vm, anim);
     else if (scr == SCREEN_TRACKER) {
         draw_tracker_screen(&c, vm, anim);
         if (vm->workout->is_event_active) draw_event_overlay(&c, vm);
@@ -1670,8 +2507,11 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
                     ((uint64_t)vm->charging << 9));
     h = hash_str(h, vm->status_toast);
     h = hash_str(h, vm->version);
+    h = hash_u64(h, s->daily_time_goal_min);
+    h = hash_u64(h, s->daily_kcal_goal);
     h = hash_u64(h, w->event_pool.count);
     h = hash_u64(h, w->history.count);
+    h = hash_u64(h, vm->activity ? vm->activity->count : 0u);
     h = hash_u64(h, w->completed_event_count);
     if (w->screen == SCREEN_SETUP || w->screen == SCREEN_HISTORY || w->screen == SCREEN_SUMMARY) {
         uint32_t rides = 0, minutes = 0;
@@ -1682,9 +2522,27 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
         for (uint16_t i = 0; i < w->event_pool.count && i < WORKOUT_MAX_EVENTS; i++)
             h = hash_str(h, w->event_pool.items[i]);
     } else if (w->screen == SCREEN_HISTORY) {
+        h = hash_u64(h, (uint64_t)vm->history_view | ((uint64_t)vm->activity_metric << 3) |
+                        ((uint64_t)vm->hist_modal << 6) | ((uint64_t)vm->activity_year << 10) |
+                        ((uint64_t)vm->activity_month << 26));
+        h = hash_bytes(h, &vm->selected_date, sizeof(vm->selected_date));
+        h = hash_u64(h, vm->day_detail_scroll);
+        h = hash_u64(h, vm->modal_focus);
+        h = hash_u64(h, vm->edit_entry_id);
+        h = hash_bytes(h, &vm->draft_date, sizeof(vm->draft_date));
+        h = hash_u64(h, (uint64_t)vm->draft_mode | ((uint64_t)vm->draft_duration_min << 8) |
+                        ((uint64_t)vm->draft_kcal << 24));
+        h = hash_u64(h, (uint64_t)vm->draft_time_goal_min | ((uint64_t)vm->draft_kcal_goal << 16));
+        h = hash_str(h, vm->modal_error);
+        ActivityDate today = activity_date_from_epoch(vm->now_epoch_sec);
+        h = hash_bytes(h, &today, sizeof(today));
         h = hash_bytes(h, &w->history.lifetime, sizeof(w->history.lifetime));
         for (uint16_t i = 0; i < w->history.count && i < WORKOUT_MAX_HISTORY; i++)
             h = hash_bytes(h, &w->history.items[i], sizeof(w->history.items[i]));
+        if (vm->activity) {
+            for (uint16_t i = 0; i < vm->activity->count && i < ACTIVITY_MAX_ENTRIES; i++)
+                h = hash_bytes(h, &vm->activity->items[i], sizeof(vm->activity->items[i]));
+        }
     } else if (w->screen == SCREEN_SUMMARY) {
         h = hash_u64(h, w->total_active_ms / 1000ULL);
         PulseSummary ps = pulse_summary(&w->pulse);

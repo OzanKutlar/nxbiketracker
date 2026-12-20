@@ -64,7 +64,8 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      "sound_enabled=%u\n"
                      "sound_volume=%u\n"
                      "haptics_enabled=%u\n"
-                     "heartbeat=%u\nformula=%u\nage=%u\nweight_kg=%u\n",
+                     "heartbeat=%u\nformula=%u\nage=%u\nweight_kg=%u\n"
+                     "daily_time_goal_min=%u\ndaily_kcal_goal=%u\n",
                      (unsigned)cfg.mode,
                      (unsigned)cfg.main_min,
                      (unsigned)cfg.zone2_main_min,
@@ -79,7 +80,8 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      (unsigned)cfg.sound_volume,
                      cfg.haptics_enabled ? 1u : 0u,
                      cfg.profile.enabled ? 1u : 0u, (unsigned)cfg.profile.formula,
-                     (unsigned)cfg.profile.age, (unsigned)cfg.profile.kg);
+                     (unsigned)cfg.profile.age, (unsigned)cfg.profile.kg,
+                     (unsigned)cfg.daily_time_goal_min, (unsigned)cfg.daily_kcal_goal);
     if (n <= 0 || (size_t)n >= cap) return false;
     *out_size = (size_t)n;
     return true;
@@ -169,6 +171,12 @@ static bool parse_settings_line(const char *line, size_t len, WorkoutSettings *p
     } else if (key_equals(key, klen, "weight_kg")) {
         if (!parse_u64(val, vlen, 3, &num) || (num && (num < PROFILE_MIN_KG || num > PROFILE_MAX_KG))) return false;
         p->kg = (uint16_t)num;
+    } else if (key_equals(key, klen, "daily_time_goal_min")) {
+        if (!parse_u64(val, vlen, 3, &num) || num < ACTIVITY_MIN_TIME_GOAL_MIN || num > ACTIVITY_MAX_TIME_GOAL_MIN) return false;
+        parsed->daily_time_goal_min = (uint16_t)num;
+    } else if (key_equals(key, klen, "daily_kcal_goal")) {
+        if (!parse_u64(val, vlen, 4, &num) || num < ACTIVITY_MIN_KCAL_GOAL || num > ACTIVITY_MAX_KCAL_GOAL) return false;
+        parsed->daily_kcal_goal = (uint16_t)num;
     }
     return true;
 }
@@ -501,4 +509,130 @@ bool storage_history_save(const RideHistory *h, const StorageIo *io) {
     uint8_t buf[STORAGE_HISTORY_BUF_SIZE];
     size_t sz = 0;
     return storage_history_serialize(h, buf, sizeof(buf), &sz) && io->write(io->ctx, buf, sz);
+}
+
+static bool parse_fixed_digits(const char *s, size_t n, uint32_t *out) {
+    uint32_t acc = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') return false;
+        acc = acc * 10u + (uint32_t)(s[i] - '0');
+    }
+    *out = acc;
+    return true;
+}
+
+static bool parse_iso_date(const char *s, size_t len, ActivityDate *out) {
+    if (len != 10u || s[4] != '-' || s[7] != '-') return false;
+    uint32_t y = 0, m = 0, d = 0;
+    if (!parse_fixed_digits(s, 4u, &y) || !parse_fixed_digits(s + 5, 2u, &m) ||
+            !parse_fixed_digits(s + 8, 2u, &d)) {
+        return false;
+    }
+    ActivityDate parsed = {(uint16_t)y, (uint8_t)m, (uint8_t)d};
+    if (!activity_date_valid(parsed)) return false;
+    *out = parsed;
+    return true;
+}
+
+static bool parse_activity_csv_line(const char *line, size_t len, ActivityEntry *out) {
+    const char *ptrs[5];
+    size_t lens[5];
+    size_t field = 0, start = 0;
+    for (size_t i = 0; i <= len; i++) {
+        if (i == len || line[i] == ',') {
+            if (field >= 5u) return false;
+            ptrs[field] = line + start;
+            lens[field] = i - start;
+            field++;
+            start = i + 1;
+        }
+    }
+    if (field != 5u) return false;
+    uint64_t id = 0, mode = 0, dur = 0, kcal = 0;
+    ActivityDate date = {0};
+    if (!parse_u64(ptrs[0], lens[0], 10u, &id) || id == 0ULL || id > UINT32_MAX) return false;
+    if (!parse_iso_date(ptrs[1], lens[1], &date)) return false;
+    if (!parse_u64(ptrs[2], lens[2], 1u, &mode) || mode >= ACTIVITY_MODE_COUNT) return false;
+    if (!parse_u64(ptrs[3], lens[3], 3u, &dur) || dur < 1ULL || dur > ACTIVITY_MAX_DURATION_MIN) return false;
+    if (!parse_u64(ptrs[4], lens[4], 5u, &kcal) || kcal > ACTIVITY_MAX_KCAL_TENTHS) return false;
+    *out = (ActivityEntry){
+        .id = (uint32_t)id,
+        .date = date,
+        .mode = (uint8_t)mode,
+        .duration_min = (uint16_t)dur,
+        .kcal_tenths = (uint32_t)kcal,
+    };
+    return true;
+}
+
+bool storage_activity_serialize(const ActivityLog *log, uint8_t *out, size_t cap, size_t *out_size) {
+    if (!log || !out || !out_size || cap == 0u) return false;
+    int hdr = snprintf((char *)out, cap, "version=1\n");
+    if (hdr <= 0 || (size_t)hdr >= cap) return false;
+    size_t pos = (size_t)hdr;
+    uint16_t count = log->count > ACTIVITY_MAX_ENTRIES ? ACTIVITY_MAX_ENTRIES : log->count;
+    for (uint16_t i = 0; i < count; i++) {
+        const ActivityEntry *e = &log->items[i];
+        if (!activity_date_valid(e->date)) continue;
+        int n = snprintf((char *)out + pos, cap - pos, "%u,%04u-%02u-%02u,%u,%u,%u\n",
+                         (unsigned)e->id,
+                         (unsigned)e->date.year, (unsigned)e->date.month, (unsigned)e->date.day,
+                         (unsigned)e->mode, (unsigned)e->duration_min, (unsigned)e->kcal_tenths);
+        if (n <= 0 || pos + (size_t)n >= cap) return false;
+        pos += (size_t)n;
+    }
+    *out_size = pos;
+    return true;
+}
+
+bool storage_activity_deserialize(ActivityLog *log, const uint8_t *buf, size_t size) {
+    if (!log || !buf || size == 0u || size > STORAGE_ACTIVITY_BUF_SIZE) return false;
+    ActivityLog parsed;
+    activity_log_init(&parsed);
+    bool saw_version = false;
+    uint32_t max_id = 0u;
+    size_t pos = skip_utf8_bom(buf, size);
+    for (size_t guard = 0; pos < size && guard < STORAGE_ACTIVITY_BUF_SIZE; guard++) {
+        size_t start = pos;
+        while (pos < size && buf[pos] != '\n') {
+            if (buf[pos] == 0) return false;
+            pos++;
+        }
+        size_t len = pos - start;
+        if (len > 0u && buf[start + len - 1u] == '\r') len--;
+        if (len > 0u) {
+            const char *line = (const char *)(buf + start);
+            if (!saw_version) {
+                if (len != 9u || memcmp(line, "version=1", 9u) != 0) return false;
+                saw_version = true;
+            } else if (line[0] != '#' && parsed.count < ACTIVITY_MAX_ENTRIES) {
+                ActivityEntry entry;
+                if (parse_activity_csv_line(line, len, &entry)) {
+                    parsed.items[parsed.count++] = entry;
+                    if (entry.id > max_id) max_id = entry.id;
+                }
+            }
+        }
+        if (pos < size && buf[pos] == '\n') pos++;
+    }
+    if (!saw_version) return false;
+    parsed.next_id = max_id < UINT32_MAX ? (max_id + 1u) : 1u;
+    *log = parsed;
+    return true;
+}
+
+bool storage_activity_load(ActivityLog *log, const StorageIo *io) {
+    if (!log) return false;
+    activity_log_init(log);
+    if (!io || !io->read) return false;
+    uint8_t buf[STORAGE_ACTIVITY_BUF_SIZE];
+    size_t sz = 0;
+    return io->read(io->ctx, buf, sizeof(buf), &sz) && storage_activity_deserialize(log, buf, sz);
+}
+
+bool storage_activity_save(const ActivityLog *log, const StorageIo *io) {
+    if (!log || !io || !io->write) return false;
+    uint8_t buf[STORAGE_ACTIVITY_BUF_SIZE];
+    size_t sz = 0;
+    return storage_activity_serialize(log, buf, sizeof(buf), &sz) && io->write(io->ctx, buf, sz);
 }

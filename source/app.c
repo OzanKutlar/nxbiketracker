@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "activity.h"
 #include "haptics.h"
 #include "sd_io.h"
 #include "sound.h"
@@ -46,11 +47,28 @@ typedef struct {
     ScreenControl screen;
     WorkoutState workout;
     IrCamera camera;
-    SdFileCtx settings_ctx, events_ctx, history_ctx;
-    StorageIo settings_io, events_io, history_io;
+    ActivityLog activity;
+    SdFileCtx settings_ctx, events_ctx, history_ctx, activity_ctx;
+    StorageIo settings_io, events_io, history_io, activity_io;
     ListDrag drag;
     unsigned setup_focus, profile_focus;
     unsigned events_scroll, history_scroll, summary_scroll;
+    HistoryViewMode history_view;
+    ActivityMetric activity_metric;
+    uint16_t activity_year;
+    uint8_t activity_month;
+    ActivityDate selected_date;
+    HistoryModal hist_modal;
+    unsigned day_detail_scroll;
+    unsigned modal_focus;
+    uint32_t edit_entry_id;
+    ActivityDate draft_date;
+    uint8_t draft_mode;
+    uint16_t draft_duration_min;
+    uint16_t draft_kcal;
+    uint16_t draft_time_goal_min;
+    uint16_t draft_kcal_goal;
+    char modal_error[96];
     bool screen_off, auto_sleep_disabled, touch_down;
     bool profile_dirty, settings_dirty, exit_confirm_pending, was_focused;
     bool psm_ready, sound_ready, haptics_ready;
@@ -191,6 +209,209 @@ static bool app_save_events(App *app, uint64_t now_ms) {
     if (storage_events_save(&app->workout.event_pool, &app->events_io)) return true;
     app_set_toast(app, now_ms, "Events not saved - check SD card");
     return false;
+}
+
+static bool app_save_activity(App *app, uint64_t now_ms) {
+    if (storage_activity_save(&app->activity, &app->activity_io)) return true;
+    app_set_toast(app, now_ms, "Activity log not saved - check SD card");
+    return false;
+}
+
+static UiViewModel make_view_model(const App *app, uint64_t now_ms, uint64_t epoch_sec) {
+    UiViewModel vm = {
+        .workout = &app->workout,
+        .camera = &app->camera,
+        .activity = &app->activity,
+        .profile_focus = app->profile_focus,
+        .setup_focus = app->setup_focus,
+        .events_scroll = app->events_scroll,
+        .history_scroll = app->history_scroll,
+        .summary_scroll = app->summary_scroll,
+        .history_view = app->history_view,
+        .activity_metric = app->activity_metric,
+        .activity_year = app->activity_year,
+        .activity_month = app->activity_month,
+        .selected_date = app->selected_date,
+        .hist_modal = app->hist_modal,
+        .day_detail_scroll = app->day_detail_scroll,
+        .modal_focus = app->modal_focus,
+        .edit_entry_id = app->edit_entry_id,
+        .draft_date = app->draft_date,
+        .draft_mode = app->draft_mode,
+        .draft_duration_min = app->draft_duration_min,
+        .draft_kcal = app->draft_kcal,
+        .draft_time_goal_min = app->draft_time_goal_min,
+        .draft_kcal_goal = app->draft_kcal_goal,
+        .now_ms = now_ms,
+        .now_epoch_sec = epoch_sec,
+        .has_battery = app->has_battery,
+        .battery_pct = app->battery_pct,
+        .charging = app->charging,
+    };
+    snprintf(vm.modal_error, sizeof(vm.modal_error), "%s", app->modal_error);
+    snprintf(vm.status_toast, sizeof(vm.status_toast), "%s", app->toast);
+    snprintf(vm.version, sizeof(vm.version), "%s", NXBIKETRACKER_VERSION);
+    return vm;
+}
+
+static void open_history_screen(App *app, uint64_t epoch_sec) {
+    ActivityDate today = activity_date_from_epoch(epoch_sec);
+    app->setup_focus = SETUP_FOCUS_HISTORY_VIEW;
+    app->history_scroll = 0;
+    app->history_view = HIST_VIEW_LIST;
+    app->hist_modal = HIST_MODAL_NONE;
+    app->day_detail_scroll = 0;
+    app->modal_error[0] = '\0';
+    app->activity_year = today.year;
+    app->activity_month = today.month;
+    app->selected_date = today;
+    app->workout.clear_history_pending = false;
+    app->workout.screen = SCREEN_HISTORY;
+}
+
+static void open_day_detail_modal(App *app, ActivityDate date) {
+    if (activity_date_valid(date)) app->selected_date = date;
+    app->day_detail_scroll = 0;
+    app->modal_error[0] = '\0';
+    app->hist_modal = HIST_MODAL_DAY_DETAIL;
+}
+
+static void open_manual_entry_modal(App *app, ActivityDate initial_date, uint32_t edit_id, uint64_t epoch_sec) {
+    ActivityDate today = activity_date_from_epoch(epoch_sec);
+    app->modal_focus = MANUAL_ROW_DURATION;
+    app->modal_error[0] = '\0';
+    app->edit_entry_id = edit_id;
+    if (edit_id > 0u) {
+        const ActivityEntry *e = activity_find_entry(&app->activity, edit_id);
+        if (e) {
+            app->draft_date = e->date;
+            app->draft_mode = e->mode;
+            app->draft_duration_min = e->duration_min;
+            app->draft_kcal = (uint16_t)((e->kcal_tenths + 5u) / 10u);
+            app->hist_modal = HIST_MODAL_MANUAL_ENTRY;
+            return;
+        }
+        app->edit_entry_id = 0u;
+    }
+    ActivityDate safe = activity_date_valid(initial_date) ? initial_date : today;
+    if (epoch_sec > 0ULL && activity_date_compare(safe, today) > 0) safe = today;
+    app->draft_date = safe;
+    app->draft_mode = (uint8_t)app->workout.settings.mode;
+    app->draft_duration_min = app->workout.settings.daily_time_goal_min;
+    app->draft_kcal = app->workout.settings.daily_kcal_goal;
+    app->hist_modal = HIST_MODAL_MANUAL_ENTRY;
+}
+
+static void open_goals_modal(App *app) {
+    app->modal_focus = GOALS_ROW_TIME;
+    app->modal_error[0] = '\0';
+    app->draft_time_goal_min = app->workout.settings.daily_time_goal_min;
+    app->draft_kcal_goal = app->workout.settings.daily_kcal_goal;
+    app->hist_modal = HIST_MODAL_GOALS;
+}
+
+static void adjust_manual_field(App *app, unsigned row, int delta, uint64_t epoch_sec) {
+    app->modal_focus = row < MANUAL_ROWS ? row : 0u;
+    app->modal_error[0] = '\0';
+    switch (app->modal_focus) {
+    case MANUAL_ROW_DATE: {
+        ActivityDate next = activity_date_add_days(app->draft_date, delta);
+        if (epoch_sec > 0ULL) {
+            ActivityDate today = activity_date_from_epoch(epoch_sec);
+            if (activity_date_compare(next, today) > 0) next = today;
+        }
+        app->draft_date = next;
+        break;
+    }
+    case MANUAL_ROW_MODE: {
+        int dir = delta >= 0 ? 1 : -1;
+        app->draft_mode = (uint8_t)(((int)app->draft_mode + dir + ACTIVITY_MODE_COUNT) % ACTIVITY_MODE_COUNT);
+        break;
+    }
+    case MANUAL_ROW_DURATION:
+        (void)adjust_u16_clamped(&app->draft_duration_min, delta, 1, ACTIVITY_MAX_DURATION_MIN);
+        break;
+    case MANUAL_ROW_KCAL:
+        (void)adjust_u16_clamped(&app->draft_kcal, delta * 10, 0, 5000);
+        break;
+    default: break;
+    }
+}
+
+static void adjust_goals_field(App *app, unsigned row, int delta) {
+    app->modal_focus = row < GOALS_ROWS ? row : 0u;
+    if (app->modal_focus == GOALS_ROW_TIME) {
+        (void)adjust_u16_clamped(&app->draft_time_goal_min, delta * 5,
+                                 ACTIVITY_MIN_TIME_GOAL_MIN, ACTIVITY_MAX_TIME_GOAL_MIN);
+    } else {
+        (void)adjust_u16_clamped(&app->draft_kcal_goal, delta * 25,
+                                 ACTIVITY_MIN_KCAL_GOAL, ACTIVITY_MAX_KCAL_GOAL);
+    }
+}
+
+static bool save_manual_entry(App *app, uint64_t now_ms, uint64_t epoch_sec) {
+    ActivityDate today = activity_date_from_epoch(epoch_sec);
+    const ActivityDate *today_ptr = epoch_sec > 0ULL ? &today : NULL;
+    uint32_t kcal_tenths = (uint32_t)app->draft_kcal * 10u;
+    ActivityError err = ACTIVITY_OK;
+    if (app->edit_entry_id > 0u) {
+        err = activity_update_entry(&app->activity, app->edit_entry_id, app->draft_date,
+                                    app->draft_mode, app->draft_duration_min, kcal_tenths, today_ptr);
+    } else {
+        err = activity_add_entry(&app->activity, app->draft_date, app->draft_mode,
+                                 app->draft_duration_min, kcal_tenths, today_ptr, NULL);
+    }
+    if (err != ACTIVITY_OK) {
+        snprintf(app->modal_error, sizeof(app->modal_error), "%s", activity_error_message(err));
+        return false;
+    }
+    app->selected_date = app->draft_date;
+    app->activity_year = app->draft_date.year;
+    app->activity_month = app->draft_date.month;
+    bool was_edit = app->edit_entry_id > 0u;
+    app->edit_entry_id = 0u;
+    app->modal_error[0] = '\0';
+    app->hist_modal = HIST_MODAL_DAY_DETAIL;
+    if (app_save_activity(app, now_ms)) {
+        app_set_toast(app, now_ms, was_edit ? "Updated entry" : "Logged calorie & time entry");
+    }
+    return true;
+}
+
+static void quick_log_selected_day(App *app, uint64_t now_ms, uint64_t epoch_sec) {
+    ActivityDate today = activity_date_from_epoch(epoch_sec);
+    const ActivityDate *today_ptr = epoch_sec > 0ULL ? &today : NULL;
+    const WorkoutSettings *s = &app->workout.settings;
+    ActivityError err = activity_add_entry(&app->activity, app->selected_date, (uint8_t)s->mode,
+                                           s->daily_time_goal_min, (uint32_t)s->daily_kcal_goal * 10u,
+                                           today_ptr, NULL);
+    if (err != ACTIVITY_OK) {
+        app_set_toast(app, now_ms, activity_error_message(err));
+        return;
+    }
+    if (app_save_activity(app, now_ms)) {
+        char msg[80];
+        snprintf(msg, sizeof(msg), "Logged %um / %u kcal",
+                 (unsigned)s->daily_time_goal_min, (unsigned)s->daily_kcal_goal);
+        app_set_toast(app, now_ms, msg);
+    }
+}
+
+static void move_selected_day(App *app, int32_t delta_days) {
+    ActivityDate next = activity_date_add_days(app->selected_date, delta_days);
+    app->selected_date = next;
+    if (app->history_view == HIST_VIEW_MONTH) {
+        app->activity_year = next.year;
+        app->activity_month = next.month;
+    } else {
+        ActivityDate gs = activity_grid_start(app->activity_year, app->activity_month);
+        ActivityDate me = {app->activity_year, app->activity_month,
+                           activity_days_in_month(app->activity_year, app->activity_month)};
+        if (activity_date_compare(next, gs) < 0 || activity_date_compare(next, me) > 0) {
+            app->activity_year = next.year;
+            app->activity_month = next.month;
+        }
+    }
 }
 
 static void clear_camera(IrCamera *cam) {
@@ -460,10 +681,119 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
         else begin_check(app, now_ms);
         return true;
     case UI_HIT_OPEN_HISTORY:
-        app->setup_focus = SETUP_FOCUS_HISTORY_VIEW;
-        app->history_scroll = 0;
-        w->clear_history_pending = false;
-        w->screen = SCREEN_HISTORY;
+        open_history_screen(app, epoch_sec);
+        return true;
+    case UI_HIT_HIST_TAB_LIST:
+        app->history_view = HIST_VIEW_LIST;
+        app->hist_modal = HIST_MODAL_NONE;
+        return true;
+    case UI_HIT_HIST_TAB_MONTH:
+        app->history_view = HIST_VIEW_MONTH;
+        app->hist_modal = HIST_MODAL_NONE;
+        return true;
+    case UI_HIT_HIST_TAB_GITHUB:
+        app->history_view = HIST_VIEW_GITHUB;
+        app->hist_modal = HIST_MODAL_NONE;
+        return true;
+    case UI_HIT_ACT_PREV_MONTH:
+        activity_step_month(&app->activity_year, &app->activity_month, -1);
+        app->selected_date = (ActivityDate){app->activity_year, app->activity_month, 1};
+        return true;
+    case UI_HIT_ACT_NEXT_MONTH:
+        activity_step_month(&app->activity_year, &app->activity_month, 1);
+        app->selected_date = (ActivityDate){app->activity_year, app->activity_month, 1};
+        return true;
+    case UI_HIT_ACT_TODAY_MONTH: {
+        ActivityDate today = activity_date_from_epoch(epoch_sec);
+        app->activity_year = today.year;
+        app->activity_month = today.month;
+        app->selected_date = today;
+        return true;
+    }
+    case UI_HIT_ACT_METRIC_TIME:
+        app->activity_metric = ACT_METRIC_TIME;
+        return true;
+    case UI_HIT_ACT_METRIC_KCAL:
+        app->activity_metric = ACT_METRIC_KCAL;
+        return true;
+    case UI_HIT_ACT_CELL: {
+        ActivityDate gs = activity_grid_start(app->activity_year, app->activity_month);
+        ActivityDate tapped = activity_date_add_days(gs, (int32_t)arg);
+        open_day_detail_modal(app, tapped);
+        return true;
+    }
+    case UI_HIT_ACT_LOG_ENTRY:
+        open_manual_entry_modal(app, app->selected_date, 0u, epoch_sec);
+        return true;
+    case UI_HIT_ACT_DAY_DETAILS:
+        open_day_detail_modal(app, app->selected_date);
+        return true;
+    case UI_HIT_ACT_GOALS:
+        open_goals_modal(app);
+        return true;
+    case UI_HIT_ACT_TOGGLE_GRID:
+        app->history_view = (app->history_view == HIST_VIEW_GITHUB) ? HIST_VIEW_MONTH : HIST_VIEW_GITHUB;
+        return true;
+    case UI_HIT_DAY_ADD:
+        open_manual_entry_modal(app, app->selected_date, 0u, epoch_sec);
+        return true;
+    case UI_HIT_DAY_QUICK_LOG:
+        quick_log_selected_day(app, now_ms, epoch_sec);
+        return true;
+    case UI_HIT_DAY_EDIT:
+        open_manual_entry_modal(app, app->selected_date, arg, epoch_sec);
+        return true;
+    case UI_HIT_DAY_DELETE:
+        if (activity_delete_entry(&app->activity, arg)) {
+            if (app_save_activity(app, now_ms)) app_set_toast(app, now_ms, "Deleted entry");
+            return true;
+        }
+        return false;
+    case UI_HIT_DAY_CLOSE:
+        app->hist_modal = HIST_MODAL_NONE;
+        return true;
+    case UI_HIT_MANUAL_MINUS:
+        adjust_manual_field(app, arg, -1, epoch_sec);
+        return true;
+    case UI_HIT_MANUAL_PLUS:
+        adjust_manual_field(app, arg, 1, epoch_sec);
+        return true;
+    case UI_HIT_MANUAL_DUR_30:
+        app->draft_duration_min = 30; app->modal_error[0] = '\0'; return true;
+    case UI_HIT_MANUAL_DUR_45:
+        app->draft_duration_min = 45; app->modal_error[0] = '\0'; return true;
+    case UI_HIT_MANUAL_DUR_60:
+        app->draft_duration_min = 60; app->modal_error[0] = '\0'; return true;
+    case UI_HIT_MANUAL_KCAL_150:
+        app->draft_kcal = 150; app->modal_error[0] = '\0'; return true;
+    case UI_HIT_MANUAL_KCAL_300:
+        app->draft_kcal = 300; app->modal_error[0] = '\0'; return true;
+    case UI_HIT_MANUAL_KCAL_450:
+        app->draft_kcal = 450; app->modal_error[0] = '\0'; return true;
+    case UI_HIT_MANUAL_SAVE:
+        (void)save_manual_entry(app, now_ms, epoch_sec);
+        return true;
+    case UI_HIT_MANUAL_CANCEL:
+        app->modal_error[0] = '\0';
+        app->hist_modal = (app->history_view == HIST_VIEW_LIST) ? HIST_MODAL_NONE : HIST_MODAL_DAY_DETAIL;
+        return true;
+    case UI_HIT_GOALS_MINUS:
+        adjust_goals_field(app, arg, -1);
+        return true;
+    case UI_HIT_GOALS_PLUS:
+        adjust_goals_field(app, arg, 1);
+        return true;
+    case UI_HIT_GOALS_SAVE:
+        s->daily_time_goal_min = app->draft_time_goal_min;
+        s->daily_kcal_goal = app->draft_kcal_goal;
+        workout_settings_clamp(s);
+        app->settings_dirty = true;
+        app_flush_settings(app, now_ms);
+        app->hist_modal = HIST_MODAL_NONE;
+        app_set_toast(app, now_ms, "Saved daily goals");
+        return true;
+    case UI_HIT_GOALS_CANCEL:
+        app->hist_modal = HIST_MODAL_NONE;
         return true;
     case UI_HIT_EVENTS_RELOAD:
         if (storage_events_load(&w->event_pool, &app->events_io)) {
@@ -524,6 +854,7 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
             clear_camera(&app->camera);
             app_persist_profile(app, now_ms);
         }
+        app->hist_modal = HIST_MODAL_NONE;
         w->clear_history_pending = false;
         w->screen = SCREEN_SETUP;
         return true;
@@ -647,9 +978,7 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
             if (app->setup_focus == SETUP_FOCUS_EVENTS_VIEW) { app->events_scroll = 0; w->screen = SCREEN_EVENTS; return true; }
             if (app->setup_focus == SETUP_FOCUS_HEARTBEAT) { open_heartbeat(app); return true; }
             if (app->setup_focus == SETUP_FOCUS_HISTORY_VIEW) {
-                app->history_scroll = 0;
-                w->clear_history_pending = false;
-                w->screen = SCREEN_HISTORY;
+                open_history_screen(app, epoch_sec);
                 return true;
             }
             if (app->setup_focus == SETUP_FOCUS_SOUND)
@@ -700,15 +1029,106 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
         return false;
     }
     if (w->screen == SCREEN_HISTORY) {
-        if (down & HidNpadButton_B) { w->clear_history_pending = false; w->screen = SCREEN_SETUP; return true; }
-        if (down & HidNpadButton_Y) return app_handle_touch_hit(app, UI_HIT_HISTORY_CLEAR, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_L) return scroll_list_by(app, -(int)UI_LIST_ROWS);
-        if (down & HidNpadButton_R) return scroll_list_by(app, (int)UI_LIST_ROWS);
-        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
-            int dir = (down & HidNpadButton_AnyDown) ? 1 : -1;
-            app->scroll_repeat_dir = dir;
-            app->scroll_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
-            return scroll_list_by(app, dir);
+        if (app->hist_modal == HIST_MODAL_DAY_DETAIL) {
+            if (down & HidNpadButton_B) return app_handle_touch_hit(app, UI_HIT_DAY_CLOSE, 0, now_ms, epoch_sec);
+            if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_DAY_ADD, 0, now_ms, epoch_sec);
+            if (down & HidNpadButton_Y) return app_handle_touch_hit(app, UI_HIT_DAY_QUICK_LOG, 0, now_ms, epoch_sec);
+            if (down & HidNpadButton_AnyUp) {
+                if (app->day_detail_scroll > 0u) { app->day_detail_scroll--; return true; }
+                return false;
+            }
+            if (down & HidNpadButton_AnyDown) {
+                app->day_detail_scroll++;
+                return true;
+            }
+            return false;
+        }
+        if (app->hist_modal == HIST_MODAL_MANUAL_ENTRY) {
+            if (down & HidNpadButton_B) return app_handle_touch_hit(app, UI_HIT_MANUAL_CANCEL, 0, now_ms, epoch_sec);
+            if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_MANUAL_SAVE, 0, now_ms, epoch_sec);
+            if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
+                app->repeat_dir = 0;
+                app->repeat_count = 0;
+                int dir = (down & HidNpadButton_AnyDown) ? 1 : -1;
+                app->modal_focus = (unsigned)(((int)app->modal_focus + dir + MANUAL_ROWS) % MANUAL_ROWS);
+                return true;
+            }
+            if (down & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight)) {
+                int dir = (down & HidNpadButton_AnyRight) ? 1 : -1;
+                adjust_manual_field(app, app->modal_focus, dir, epoch_sec);
+                if (app->modal_focus != MANUAL_ROW_MODE) {
+                    app->repeat_dir = dir;
+                    app->repeat_count = 0;
+                    app->repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+                }
+                return true;
+            }
+            return false;
+        }
+        if (app->hist_modal == HIST_MODAL_GOALS) {
+            if (down & HidNpadButton_B) return app_handle_touch_hit(app, UI_HIT_GOALS_CANCEL, 0, now_ms, epoch_sec);
+            if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_GOALS_SAVE, 0, now_ms, epoch_sec);
+            if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
+                app->repeat_dir = 0;
+                app->repeat_count = 0;
+                app->modal_focus = (app->modal_focus + 1u) % GOALS_ROWS;
+                return true;
+            }
+            if (down & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight)) {
+                int dir = (down & HidNpadButton_AnyRight) ? 1 : -1;
+                adjust_goals_field(app, app->modal_focus, dir);
+                app->repeat_dir = dir;
+                app->repeat_count = 0;
+                app->repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+                return true;
+            }
+            return false;
+        }
+        if (down & HidNpadButton_B) {
+            w->clear_history_pending = false;
+            w->screen = SCREEN_SETUP;
+            return true;
+        }
+        if (down & HidNpadButton_ZL) return app_handle_touch_hit(app, UI_HIT_ACT_LOG_ENTRY, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_ZR) return app_handle_touch_hit(app, UI_HIT_ACT_GOALS, 0, now_ms, epoch_sec);
+        if (app->history_view == HIST_VIEW_LIST) {
+            if (down & HidNpadButton_X) return app_handle_touch_hit(app, UI_HIT_HIST_TAB_MONTH, 0, now_ms, epoch_sec);
+            if (down & HidNpadButton_Y) return app_handle_touch_hit(app, UI_HIT_HISTORY_CLEAR, 0, now_ms, epoch_sec);
+            if (down & HidNpadButton_L) return scroll_list_by(app, -(int)UI_LIST_ROWS);
+            if (down & HidNpadButton_R) return scroll_list_by(app, (int)UI_LIST_ROWS);
+            if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
+                int dir = (down & HidNpadButton_AnyDown) ? 1 : -1;
+                app->scroll_repeat_dir = dir;
+                app->scroll_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+                return scroll_list_by(app, dir);
+            }
+            return false;
+        }
+        // Month / GitHub grid controls
+        if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_ACT_DAY_DETAILS, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_X) return app_handle_touch_hit(app, UI_HIT_ACT_TOGGLE_GRID, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_Y) {
+            app->activity_metric = (app->activity_metric == ACT_METRIC_TIME) ? ACT_METRIC_KCAL : ACT_METRIC_TIME;
+            return true;
+        }
+        if (down & HidNpadButton_Minus) return app_handle_touch_hit(app, UI_HIT_HIST_TAB_LIST, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_L) return app_handle_touch_hit(app, UI_HIT_ACT_PREV_MONTH, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_R) return app_handle_touch_hit(app, UI_HIT_ACT_NEXT_MONTH, 0, now_ms, epoch_sec);
+        int32_t d_step = 0;
+        if (app->history_view == HIST_VIEW_MONTH) {
+            if (down & HidNpadButton_AnyLeft) d_step = -1;
+            else if (down & HidNpadButton_AnyRight) d_step = 1;
+            else if (down & HidNpadButton_AnyUp) d_step = -7;
+            else if (down & HidNpadButton_AnyDown) d_step = 7;
+        } else {
+            if (down & HidNpadButton_AnyLeft) d_step = -7;
+            else if (down & HidNpadButton_AnyRight) d_step = 7;
+            else if (down & HidNpadButton_AnyUp) d_step = -1;
+            else if (down & HidNpadButton_AnyDown) d_step = 1;
+        }
+        if (d_step != 0) {
+            move_selected_day(app, d_step);
+            return true;
         }
         return false;
     }
@@ -777,13 +1197,16 @@ static void drag_list(App *app, int y) {
     *scroll = limit <= 0 || row <= 0 ? 0 : (unsigned)(row > limit ? limit : row);
 }
 
-static void app_poll_repeats(App *app, const PadState *pad, uint64_t now_ms, bool focused) {
+static void app_poll_repeats(App *app, const PadState *pad, uint64_t now_ms, uint64_t epoch_sec, bool focused) {
     WorkoutState *w = &app->workout;
     if (app->repeat_dir != 0) {
         bool profile = w->screen == SCREEN_HEARTBEAT && app->profile_focus >= PROFILE_AGE;
         bool setup = w->screen == SCREEN_SETUP && app->setup_focus >= SETUP_FOCUS_MAIN_MIN &&
                      app->setup_focus <= SETUP_FOCUS_COOLDOWN;
-        u64 held = (focused && !app->screen_off && (profile || setup)) ? padGetButtons(pad) : 0;
+        bool manual = w->screen == SCREEN_HISTORY && app->hist_modal == HIST_MODAL_MANUAL_ENTRY &&
+                      app->modal_focus != MANUAL_ROW_MODE;
+        bool goals = w->screen == SCREEN_HISTORY && app->hist_modal == HIST_MODAL_GOALS;
+        u64 held = (focused && !app->screen_off && (profile || setup || manual || goals)) ? padGetButtons(pad) : 0;
         bool still = (app->repeat_dir > 0 && (held & HidNpadButton_AnyRight)) ||
                      (app->repeat_dir < 0 && (held & HidNpadButton_AnyLeft));
         if (!still) {
@@ -794,6 +1217,12 @@ static void app_poll_repeats(App *app, const PadState *pad, uint64_t now_ms, boo
             if (profile) {
                 int step = app->repeat_dir * (app->repeat_count >= REPEAT_ACCEL_TICKS ? 5 : 1);
                 adjust_profile(app, app->profile_focus, step);
+            } else if (manual) {
+                int mult = (app->modal_focus == MANUAL_ROW_DATE) ? 1 : (app->repeat_count >= REPEAT_ACCEL_TICKS ? 5 : 1);
+                adjust_manual_field(app, app->modal_focus, app->repeat_dir * mult, epoch_sec);
+            } else if (goals) {
+                int mult = app->repeat_count >= REPEAT_ACCEL_TICKS ? 2 : 1;
+                adjust_goals_field(app, app->modal_focus, app->repeat_dir * mult);
             } else {
                 int step = stepper_accel_delta(app->setup_focus - SETUP_FOCUS_MAIN_MIN,
                                                app->repeat_dir, app->repeat_count);
@@ -803,7 +1232,8 @@ static void app_poll_repeats(App *app, const PadState *pad, uint64_t now_ms, boo
         }
     }
     if (app->scroll_repeat_dir != 0) {
-        bool in_list = w->screen == SCREEN_EVENTS || w->screen == SCREEN_HISTORY ||
+        bool in_list = w->screen == SCREEN_EVENTS ||
+                       (w->screen == SCREEN_HISTORY && app->history_view == HIST_VIEW_LIST && app->hist_modal == HIST_MODAL_NONE) ||
                        w->screen == SCREEN_SUMMARY;
         u64 held = (focused && !app->screen_off && in_list) ? padGetButtons(pad) : 0;
         bool still = (app->scroll_repeat_dir > 0 && (held & HidNpadButton_AnyDown)) ||
@@ -836,14 +1266,15 @@ static void app_poll_touch(App *app, uint64_t now_ms, uint64_t epoch_sec, bool f
         }
         int tx = tst.touches[0].x < (u32)UI_WIDTH ? (int)tst.touches[0].x : UI_WIDTH - 1;
         int ty = tst.touches[0].y < (u32)UI_HEIGHT ? (int)tst.touches[0].y : UI_HEIGHT - 1;
-        UiViewModel hit_vm = {.workout = w, .camera = &app->camera,
-                              .setup_focus = app->setup_focus, .events_scroll = app->events_scroll};
+        UiViewModel hit_vm = make_view_model(app, now_ms, epoch_sec);
         unsigned arg = 0;
         UiHit hit = ui_hit_test(&hit_vm, tx, ty, &arg);
         if (hit != UI_HIT_NONE) {
             (void)app_handle_touch_hit(app, hit, arg, now_ms, epoch_sec);
             bool repeatable = hit == UI_HIT_STEP_MINUS || hit == UI_HIT_STEP_PLUS ||
-                              ((hit == UI_HIT_PROFILE_MINUS || hit == UI_HIT_PROFILE_PLUS) && arg >= PROFILE_AGE);
+                              ((hit == UI_HIT_PROFILE_MINUS || hit == UI_HIT_PROFILE_PLUS) && arg >= PROFILE_AGE) ||
+                              ((hit == UI_HIT_MANUAL_MINUS || hit == UI_HIT_MANUAL_PLUS) && arg != MANUAL_ROW_MODE) ||
+                              hit == UI_HIT_GOALS_MINUS || hit == UI_HIT_GOALS_PLUS;
             if (repeatable) {
                 app->touch_hold_hit = hit;
                 app->touch_hold_arg = arg;
@@ -851,29 +1282,39 @@ static void app_poll_touch(App *app, uint64_t now_ms, uint64_t epoch_sec, bool f
                 app->touch_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
             }
         } else {
-            app->drag.screen = w->screen;
-            app->drag.first = w->screen == SCREEN_EVENTS ? app->events_scroll :
-                              w->screen == SCREEN_HISTORY ? app->history_scroll : app->summary_scroll;
-            app->drag.y = ty;
-            app->drag.stride = ui_list_stride(w, tx, ty);
+            bool can_drag = w->screen != SCREEN_HISTORY ||
+                            (app->history_view == HIST_VIEW_LIST && app->hist_modal == HIST_MODAL_NONE);
+            if (can_drag) {
+                app->drag.screen = w->screen;
+                app->drag.first = w->screen == SCREEN_EVENTS ? app->events_scroll :
+                                  w->screen == SCREEN_HISTORY ? app->history_scroll : app->summary_scroll;
+                app->drag.y = ty;
+                app->drag.stride = ui_list_stride(w, tx, ty);
+            }
         }
     } else if (has_touch && !app->screen_off && tst.touches[0].y < UI_HEIGHT) {
         if (app->touch_hold_hit != UI_HIT_NONE) {
             int tx = tst.touches[0].x < (u32)UI_WIDTH ? (int)tst.touches[0].x : UI_WIDTH - 1;
             int ty = (int)tst.touches[0].y;
-            UiViewModel hit_vm = {.workout = w, .camera = &app->camera,
-                                  .setup_focus = app->setup_focus, .events_scroll = app->events_scroll};
+            UiViewModel hit_vm = make_view_model(app, now_ms, epoch_sec);
             unsigned cur_arg = 0;
             UiHit cur_hit = ui_hit_test(&hit_vm, tx, ty, &cur_arg);
             if (cur_hit != app->touch_hold_hit || cur_arg != app->touch_hold_arg) {
                 app->touch_hold_hit = UI_HIT_NONE;
             } else if (now_ms >= app->touch_repeat_at_ms) {
                 app->touch_repeat_count++;
-                int dir = (app->touch_hold_hit == UI_HIT_STEP_PLUS || app->touch_hold_hit == UI_HIT_PROFILE_PLUS) ? 1 : -1;
+                int dir = (app->touch_hold_hit == UI_HIT_STEP_PLUS || app->touch_hold_hit == UI_HIT_PROFILE_PLUS ||
+                           app->touch_hold_hit == UI_HIT_MANUAL_PLUS || app->touch_hold_hit == UI_HIT_GOALS_PLUS) ? 1 : -1;
                 if (app->touch_hold_hit == UI_HIT_STEP_MINUS || app->touch_hold_hit == UI_HIT_STEP_PLUS) {
                     int delta = stepper_accel_delta(app->touch_hold_arg, dir, app->touch_repeat_count);
                     if (adjust_stepper_row(&w->settings, app->touch_hold_arg, delta))
                         app_mark_settings_dirty(app, now_ms);
+                } else if (app->touch_hold_hit == UI_HIT_MANUAL_MINUS || app->touch_hold_hit == UI_HIT_MANUAL_PLUS) {
+                    int mult = (app->touch_hold_arg == MANUAL_ROW_DATE) ? 1 : (app->touch_repeat_count >= REPEAT_ACCEL_TICKS ? 5 : 1);
+                    adjust_manual_field(app, app->touch_hold_arg, dir * mult, epoch_sec);
+                } else if (app->touch_hold_hit == UI_HIT_GOALS_MINUS || app->touch_hold_hit == UI_HIT_GOALS_PLUS) {
+                    int mult = app->touch_repeat_count >= REPEAT_ACCEL_TICKS ? 2 : 1;
+                    adjust_goals_field(app, app->touch_hold_arg, dir * mult);
                 } else {
                     int delta = dir * (app->touch_repeat_count >= REPEAT_ACCEL_TICKS ? 5 : 1);
                     adjust_profile(app, app->touch_hold_arg, delta);
@@ -913,14 +1354,23 @@ int app_run(void) {
     randomGet(&seed, sizeof(seed));
     workout_init(&app->workout, seed);
 
+    activity_log_init(&app->activity);
     app->settings_io = sd_io_make(&app->settings_ctx, "settings.ini");
     app->events_io = sd_io_make(&app->events_ctx, "events.txt");
     app->history_io = sd_io_make(&app->history_ctx, "history.csv");
+    app->activity_io = sd_io_make(&app->activity_ctx, "activity.csv");
 
     (void)storage_settings_load(&app->workout.settings, &app->settings_io);
     sound_set_volume(app->workout.settings.sound_volume);
     (void)storage_events_load(&app->workout.event_pool, &app->events_io);
     (void)storage_history_load(&app->workout.history, &app->history_io);
+    (void)storage_activity_load(&app->activity, &app->activity_io);
+    {
+        ActivityDate init_day = activity_date_from_epoch(current_epoch_sec());
+        app->activity_year = init_day.year;
+        app->activity_month = init_day.month;
+        app->selected_date = init_day;
+    }
 
     app->setup_focus = SETUP_FOCUS_START;
     app->was_focused = true;
@@ -981,7 +1431,7 @@ int app_run(void) {
         }
 
         (void)app_handle_pad_input(app, down, now_ms, epoch_sec);
-        app_poll_repeats(app, &pad, now_ms, focused);
+        app_poll_repeats(app, &pad, now_ms, epoch_sec, focused);
         app_poll_touch(app, now_ms, epoch_sec, focused);
 
         workout_tick(&app->workout, now_ms, epoch_sec);
@@ -1035,22 +1485,7 @@ int app_run(void) {
                     app->screen.off = false;
                     backlight_set(&app->screen, false);
                 }
-                UiViewModel vm = {
-                    .workout = &app->workout,
-                    .camera = &app->camera,
-                    .profile_focus = app->profile_focus,
-                    .setup_focus = app->setup_focus,
-                    .events_scroll = app->events_scroll,
-                    .history_scroll = app->history_scroll,
-                    .summary_scroll = app->summary_scroll,
-                    .now_ms = now_ms,
-                    .now_epoch_sec = epoch_sec,
-                    .has_battery = app->has_battery,
-                    .battery_pct = app->battery_pct,
-                    .charging = app->charging,
-                };
-                snprintf(vm.status_toast, sizeof(vm.status_toast), "%s", app->toast);
-                snprintf(vm.version, sizeof(vm.version), "%s", NXBIKETRACKER_VERSION);
+                UiViewModel vm = make_view_model(app, now_ms, epoch_sec);
                 (void)ui_draw(&app->ui, &vm);
             }
         } else {

@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <switch.h>
+#include "activity.h"
 #include "workout.h"
 #include "ir_camera.h"
 
@@ -74,18 +75,87 @@ typedef enum {
     UI_HIT_PROFILE_MINUS,
     UI_HIT_PROFILE_PLUS,
     UI_HIT_RIDE_PULSE,
+    UI_HIT_HIST_TAB_LIST,
+    UI_HIT_HIST_TAB_MONTH,
+    UI_HIT_HIST_TAB_GITHUB,
+    UI_HIT_ACT_PREV_MONTH,
+    UI_HIT_ACT_NEXT_MONTH,
+    UI_HIT_ACT_TODAY_MONTH,
+    UI_HIT_ACT_METRIC_TIME,
+    UI_HIT_ACT_METRIC_KCAL,
+    UI_HIT_ACT_CELL,
+    UI_HIT_ACT_LOG_ENTRY,
+    UI_HIT_ACT_DAY_DETAILS,
+    UI_HIT_ACT_GOALS,
+    UI_HIT_ACT_TOGGLE_GRID,
+    UI_HIT_DAY_ADD,
+    UI_HIT_DAY_QUICK_LOG,
+    UI_HIT_DAY_EDIT,
+    UI_HIT_DAY_DELETE,
+    UI_HIT_DAY_CLOSE,
+    UI_HIT_MANUAL_MINUS,
+    UI_HIT_MANUAL_PLUS,
+    UI_HIT_MANUAL_DUR_30,
+    UI_HIT_MANUAL_DUR_45,
+    UI_HIT_MANUAL_DUR_60,
+    UI_HIT_MANUAL_KCAL_150,
+    UI_HIT_MANUAL_KCAL_300,
+    UI_HIT_MANUAL_KCAL_450,
+    UI_HIT_MANUAL_SAVE,
+    UI_HIT_MANUAL_CANCEL,
+    UI_HIT_GOALS_MINUS,
+    UI_HIT_GOALS_PLUS,
+    UI_HIT_GOALS_SAVE,
+    UI_HIT_GOALS_CANCEL,
 } UiHit;
 
+typedef enum {
+    HIST_VIEW_LIST = 0,
+    HIST_VIEW_MONTH = 1,
+    HIST_VIEW_GITHUB = 2,
+} HistoryViewMode;
+
+typedef enum {
+    ACT_METRIC_TIME = 0,
+    ACT_METRIC_KCAL = 1,
+} ActivityMetric;
+
+typedef enum {
+    HIST_MODAL_NONE = 0,
+    HIST_MODAL_DAY_DETAIL = 1,
+    HIST_MODAL_MANUAL_ENTRY = 2,
+    HIST_MODAL_GOALS = 3,
+} HistoryModal;
+
 enum { PROFILE_CHECKS, PROFILE_FORMULA, PROFILE_AGE, PROFILE_KG, PROFILE_ROWS };
+enum { MANUAL_ROW_DATE, MANUAL_ROW_MODE, MANUAL_ROW_DURATION, MANUAL_ROW_KCAL, MANUAL_ROWS };
+enum { GOALS_ROW_TIME, GOALS_ROW_KCAL, GOALS_ROWS };
 
 typedef struct {
     const WorkoutState *workout;
     const IrCamera *camera;
+    const ActivityLog *activity;
     unsigned profile_focus;
     unsigned setup_focus;
     unsigned events_scroll;
     unsigned history_scroll;
     unsigned summary_scroll;
+    HistoryViewMode history_view;
+    ActivityMetric activity_metric;
+    uint16_t activity_year;
+    uint8_t activity_month;
+    ActivityDate selected_date;
+    HistoryModal hist_modal;
+    unsigned day_detail_scroll;
+    unsigned modal_focus;
+    uint32_t edit_entry_id;
+    ActivityDate draft_date;
+    uint8_t draft_mode;
+    uint16_t draft_duration_min;
+    uint16_t draft_kcal;
+    uint16_t draft_time_goal_min;
+    uint16_t draft_kcal_goal;
+    char modal_error[96];
     uint64_t now_ms;
     uint64_t now_epoch_sec;
     bool has_battery;
@@ -95,7 +165,7 @@ typedef struct {
     char version[24];
 } UiViewModel;
 
-enum { UI_LIST_ROWS = 6, UI_SUMMARY_ROWS = 5 };
+enum { UI_LIST_ROWS = 6, UI_SUMMARY_ROWS = 5, UI_DAY_DETAIL_ROWS = 4 };
 
 typedef struct {
     float start, value, target;
@@ -112,8 +182,9 @@ typedef struct {
 typedef struct {
     bool initialized, busy;
     WorkoutScreen screen;
+    HistoryViewMode last_hist_view;
     uint64_t last_ms;
-    UiTransition red, green, blue, tab, events, sound, haptics, scroll, progress, pulse;
+    UiTransition red, green, blue, tab, events, sound, haptics, scroll, progress, pulse, grid_morph;
     UiTransition focus[SETUP_FOCUS_COUNT], preset[4];
     UiPreviewCache preview_cache;
 } UiAnimator;

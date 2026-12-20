@@ -31,6 +31,7 @@ class AppIntegrationTests(unittest.TestCase):
             ("source/sd_io.c", "sd_io.o", []),
             ("source/ui.c", "ui.o", []),
             ("source/ui_font_aa.c", "ui_font_aa.o", []),
+            ("source/activity.c", "activity.o", []),
             ("source/workout.c", "workout.o", []),
             ("source/calories.c", "calories.o", []),
             ("source/heartrate.c", "heartrate.o", []),
@@ -223,3 +224,11 @@ class AppIntegrationTests(unittest.TestCase):
         m = re.search(r"main=(\d+)", ui[-1])
         self.assertIsNotNone(m)
         self.assertGreaterEqual(int(m.group(1)), 48)
+
+    def test_activity_grid_day_detail_manual_entry_and_goals(self):
+        frames = self.run_scenario("activity-grid-and-manual-log")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertTrue(any("scr=2" in f for f in ui), ui)
+        self.assertIn("scr=0", ui[-1])
+        hashes = [re.search(r"hash=([0-9a-f]+)", f).group(1) for f in ui]
+        self.assertGreaterEqual(len(set(hashes)), 8)
