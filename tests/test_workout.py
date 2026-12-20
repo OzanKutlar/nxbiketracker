@@ -11,6 +11,7 @@ import unittest
 import zipfile
 
 import build as build_runner
+from tools import gen_icon
 from tools import package as pkg_tool
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -144,6 +145,106 @@ class BuildAndPackageTests(unittest.TestCase):
                 self.assertIn("switch/nxbiketracker/nxbiketracker.nro", names)
                 self.assertIn("README.md", names)
                 self.assertIn("LICENSE", names)
+
+    def test_generate_icon_produces_valid_256x256_baseline_jpeg(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            icon = gen_icon.generate_icon(Path(tmp) / "icon.jpg")
+            data = icon.read_bytes()
+            self.assertTrue(data.startswith(b"\xFF\xD8"))
+            self.assertTrue(data.endswith(b"\xFF\xD9"))
+            self.assertGreater(len(data), 2000)
+            self.assertLess(len(data), 65536)
+
+            # Parse markers and fully Huffman-decode all 3072 MCU blocks to verify bitstream integrity.
+            pos = 2
+            sof = None
+            huff_tables = {}
+            scan_start = None
+            while pos < len(data) - 2:
+                self.assertEqual(data[pos], 0xFF)
+                marker = data[pos + 1]
+                pos += 2
+                length = int.from_bytes(data[pos:pos + 2], "big")
+                seg = data[pos + 2:pos + length]
+                pos += length
+                if marker == 0xC0:
+                    prec = seg[0]
+                    h = int.from_bytes(seg[1:3], "big")
+                    w = int.from_bytes(seg[3:5], "big")
+                    ncomp = seg[5]
+                    sof = (prec, w, h, ncomp)
+                elif marker == 0xC4:
+                    tc_th = seg[0]
+                    bits = seg[1:17]
+                    vals = seg[17:]
+                    self.assertEqual(len(vals), sum(bits))
+                    dec = {}
+                    code = 0
+                    idx = 0
+                    for blen in range(1, 17):
+                        for _ in range(bits[blen - 1]):
+                            dec[(blen, code)] = vals[idx]
+                            code += 1
+                            idx += 1
+                        code <<= 1
+                    huff_tables[tc_th] = dec
+                elif marker == 0xDA:
+                    scan_start = pos
+                    break
+            self.assertEqual(sof, (8, 256, 256, 3))
+            self.assertIsNotNone(scan_start)
+
+            # Unstuff scan entropy data and confirm no rogue markers appear before EOI.
+            raw = bytearray()
+            i = scan_start
+            while i < len(data) - 2:
+                b = data[i]
+                i += 1
+                if b == 0xFF:
+                    self.assertEqual(data[i], 0x00, f"unstuffed 0xFF at {i - 1}")
+                    i += 1
+                raw.append(b)
+
+            bit_pos = 0
+            total_bits = len(raw) * 8
+
+            def next_bit():
+                nonlocal bit_pos
+                self.assertLess(bit_pos, total_bits)
+                b = (raw[bit_pos >> 3] >> (7 - (bit_pos & 7))) & 1
+                bit_pos += 1
+                return b
+
+            def decode_sym(dec):
+                code = 0
+                for blen in range(1, 17):
+                    code = (code << 1) | next_bit()
+                    if (blen, code) in dec:
+                        return dec[(blen, code)]
+                self.fail("invalid Huffman code in icon JPEG")
+
+            # 32x32 MCUs x 3 components (4:4:4)
+            for _ in range(32 * 32):
+                for dc_id, ac_id in ((0x00, 0x10), (0x01, 0x11), (0x01, 0x11)):
+                    nb = decode_sym(huff_tables[dc_id])
+                    self.assertLessEqual(nb, 11)
+                    for _ in range(nb):
+                        next_bit()
+                    k = 1
+                    while k < 64:
+                        sym = decode_sym(huff_tables[ac_id])
+                        if sym == 0x00:
+                            break
+                        if sym == 0xF0:
+                            k += 16
+                            continue
+                        run = sym >> 4
+                        size = sym & 0x0F
+                        k += run + 1
+                        self.assertLessEqual(k, 64)
+                        for _ in range(size):
+                            next_bit()
+            self.assertLess(total_bits - bit_pos, 8)
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CC", "cc")), "requires host C compiler")

@@ -492,6 +492,12 @@ def main(argv=None):
                 f"Switch SDK (libnx) not found at {devkitpro} (checked C:/devkitPro and DEVKITPRO). "
                 "Install devkitPro with switch-dev (devkitA64, libnx, switch-tools) or run with --tests-only."
             )
+        if not (ROOT / "assets/icon.jpg").is_file():
+            from tools import gen_icon
+            icon_path = ROOT / "build/icon.jpg"
+            gen_src = ROOT / "tools/gen_icon.py"
+            if not icon_path.is_file() or icon_path.stat().st_mtime < gen_src.stat().st_mtime:
+                gen_icon.generate_icon(icon_path)
         target = "all" if args.no_package else "package"
         run_make([target], devkitpro, args.jobs)
         run_deploy(args.switch_ip, args.ftp_port)
