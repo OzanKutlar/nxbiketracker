@@ -422,6 +422,16 @@ int main(void) {
     workout_tick(&w, 74000, 2000009ULL); // >8s expires undo
     assert(!w.can_undo_skip && !workout_undo_skip(&w, 74000));
 
+    // Skip phase confirmation requires 2 presses within 4s
+    assert(!workout_request_skip(&w, 75000, 2000010ULL));
+    assert(w.skip_confirm_pending && w.phase_index == 1);
+    workout_tick(&w, 80000, 2000015ULL); // >4s expires skip confirm
+    assert(!w.skip_confirm_pending && w.phase_index == 1);
+    assert(!workout_request_skip(&w, 80000, 2000015ULL));
+    assert(w.skip_confirm_pending);
+    assert(workout_request_skip(&w, 81000, 2000016ULL));
+    assert(!w.skip_confirm_pending && w.phase_index == 2);
+
     // Weekly stats filter out > 7 days and guard invalid RTC (0)
     w.history.count = 2;
     w.history.items[0] = (RideHistoryItem){.timestamp_sec = 2000000ULL, .active_sec = 1800, .completed_naturally = true};

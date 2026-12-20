@@ -596,6 +596,8 @@ static void finish_workout(WorkoutState *w, bool completed_naturally, uint64_t e
     w->quest_timer.is_running = false;
     w->end_confirm_pending = false;
     w->end_confirm_until_ms = 0;
+    w->skip_confirm_pending = false;
+    w->skip_confirm_until_ms = 0;
     w->can_undo_skip = false;
     w->completed_naturally = completed_naturally;
     w->screen = SCREEN_SUMMARY;
@@ -612,6 +614,8 @@ void workout_save_interrupted(WorkoutState *w, uint64_t epoch_sec) {
     w->quest_timer.is_running = false;
     w->end_confirm_pending = false;
     w->end_confirm_until_ms = 0;
+    w->skip_confirm_pending = false;
+    w->skip_confirm_until_ms = 0;
     record_ride_in_history(w, false, epoch_sec);
 }
 
@@ -633,6 +637,8 @@ bool workout_start(WorkoutState *w, uint64_t now_ms) {
     w->completed_naturally = false;
     w->end_confirm_pending = false;
     w->end_confirm_until_ms = 0;
+    w->skip_confirm_pending = false;
+    w->skip_confirm_until_ms = 0;
     w->can_undo_skip = false;
     w->undo_skip_until_ms = 0;
     w->session_events_enabled = w->settings.events_enabled;
@@ -653,6 +659,8 @@ void workout_open_event(WorkoutState *w, uint64_t now_ms) {
     w->is_event_active = true;
     w->event_opened_ms = now_ms;
     w->end_confirm_pending = false;
+    w->skip_confirm_pending = false;
+    w->skip_confirm_until_ms = 0;
     w->woke_screen_req = true;
     apply_active_event(w, draw_random_event(w));
     queue_cue(w, WORKOUT_CUE_EVENT_CHIME);
@@ -793,6 +801,10 @@ void workout_tick(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
         w->end_confirm_pending = false;
         w->end_confirm_until_ms = 0;
     }
+    if (w->skip_confirm_pending && now_ms >= w->skip_confirm_until_ms) {
+        w->skip_confirm_pending = false;
+        w->skip_confirm_until_ms = 0;
+    }
     if (w->clear_history_pending && now_ms >= w->clear_history_until_ms) {
         w->clear_history_pending = false;
         w->clear_history_until_ms = 0;
@@ -820,11 +832,17 @@ void workout_tick(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
 void workout_toggle_pause(WorkoutState *w, uint64_t now_ms) {
     if (!w || !w->is_running || w->is_event_active) return;
     w->is_paused = !w->is_paused;
+    w->skip_confirm_pending = false;
+    w->skip_confirm_until_ms = 0;
     w->last_tick_ms = now_ms;
 }
 
 void workout_skip_phase(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
     if (!w || !w->is_running || w->is_event_active) return;
+    w->skip_confirm_pending = false;
+    w->skip_confirm_until_ms = 0;
+    w->end_confirm_pending = false;
+    w->end_confirm_until_ms = 0;
     uint16_t prev_idx = w->phase_index;
     uint64_t prev_rem = w->phase_remaining_ms;
     w->phase_index++;
@@ -840,6 +858,19 @@ void workout_skip_phase(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
     w->phase_remaining_ms = w->phases[w->phase_index].duration_ms;
     w->last_tick_ms = now_ms;
     queue_cue(w, WORKOUT_CUE_PHASE_CHANGE);
+}
+
+bool workout_request_skip(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
+    if (!w || !w->is_running || w->is_event_active) return false;
+    if (!w->skip_confirm_pending) {
+        w->skip_confirm_pending = true;
+        w->skip_confirm_until_ms = now_ms + WORKOUT_CONFIRM_TIMEOUT_MS;
+        w->end_confirm_pending = false;
+        w->end_confirm_until_ms = 0;
+        return false;
+    }
+    workout_skip_phase(w, now_ms, epoch_sec);
+    return true;
 }
 
 bool workout_undo_skip(WorkoutState *w, uint64_t now_ms) {
@@ -863,6 +894,8 @@ bool workout_request_end(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
     if (!w->end_confirm_pending) {
         w->end_confirm_pending = true;
         w->end_confirm_until_ms = now_ms + WORKOUT_CONFIRM_TIMEOUT_MS;
+        w->skip_confirm_pending = false;
+        w->skip_confirm_until_ms = 0;
         return false;
     }
     finish_workout(w, false, epoch_sec);
@@ -911,6 +944,7 @@ void workout_return_to_setup(WorkoutState *w) {
     w->is_paused = false;
     w->is_event_active = false;
     w->end_confirm_pending = false;
+    w->skip_confirm_pending = false;
     w->clear_history_pending = false;
     w->screen = SCREEN_SETUP;
 }

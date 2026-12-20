@@ -49,7 +49,7 @@ A valid pulse sets the estimated rate going forward. No calories are counted bef
 ### Active Ride Screen
 - **ZL** or tap the pulse strip to skip or repeat a check when monitoring is enabled.
 - **A**: Pause / Resume
-- **R**: Skip Phase (`Finish Phase` on final stage)
+- **R**: Skip Phase (`Finish Phase` on final stage; press twice within 4 seconds to confirm)
 - **- (Minus)** or tap `Undo Skip`: Restore an accidentally skipped phase within 8 seconds
 - **Y**: Trigger Side-Quest Now
 - **L**: Toggle Sound On/Off

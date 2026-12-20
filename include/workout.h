@@ -144,6 +144,8 @@ typedef struct {
     bool completed_naturally;
     bool end_confirm_pending;
     uint64_t end_confirm_until_ms;
+    bool skip_confirm_pending;
+    uint64_t skip_confirm_until_ms;
     bool clear_history_pending;
     uint64_t clear_history_until_ms;
     uint64_t last_tick_ms;
@@ -207,6 +209,7 @@ bool workout_start(WorkoutState *w, uint64_t now_ms);
 void workout_tick(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
 void workout_toggle_pause(WorkoutState *w, uint64_t now_ms);
 void workout_skip_phase(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
+bool workout_request_skip(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
 bool workout_undo_skip(WorkoutState *w, uint64_t now_ms);
 bool workout_request_end(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
 void workout_save_interrupted(WorkoutState *w, uint64_t epoch_sec);

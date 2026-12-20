@@ -536,7 +536,11 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
     case UI_HIT_TRACKER_SKIP: {
         const WorkoutPhase *prev = workout_current_phase(w);
         const char *label = prev ? workout_phase_label(prev->type) : "phase";
-        workout_skip_phase(w, now_ms, epoch_sec);
+        if (!workout_request_skip(w, now_ms, epoch_sec)) {
+            if (app->camera.running)
+                app_set_toast(app, now_ms, "Checking pulse - press R again to skip phase");
+            return true;
+        }
         if (w->can_undo_skip) {
             char msg[96];
             snprintf(msg, sizeof(msg), "Skipped %s - press - to undo", label);

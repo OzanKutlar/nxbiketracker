@@ -508,7 +508,8 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
     } else if (w->screen == SCREEN_TRACKER) {
         bx = draw_button_hint(c, bx, y + 15, "A", w->is_paused ? "Resume" : "Pause", COL_GREEN_HI);
-        bx = draw_button_hint(c, bx, y + 15, "R", "Skip", COL_SKY);
+        bx = draw_button_hint(c, bx, y + 15, "R", w->skip_confirm_pending ? "Confirm Skip" : "Skip",
+                              w->skip_confirm_pending ? COL_AMBER : COL_SKY);
         if (workout_can_manual_trigger_event(w)) {
             bx = draw_button_hint(c, bx, y + 15, "Y", "Side-Quest", COL_AMBER);
         }
@@ -1157,8 +1158,10 @@ typedef struct {
 static unsigned ride_controls(const WorkoutState *w, RideControl controls[5]) {
     unsigned n = 0;
     controls[n++] = (RideControl){UI_HIT_TRACKER_PAUSE, w->is_paused ? "Resume" : "Pause", 0, 0};
-    controls[n++] = (RideControl){UI_HIT_TRACKER_SKIP,
-        w->phase_index + 1 >= w->phase_count ? "Finish Phase" : "Skip Phase", 0, 0};
+    const char *skip_label = w->skip_confirm_pending
+        ? (w->phase_index + 1 >= w->phase_count ? "Confirm Finish" : "Confirm Skip")
+        : (w->phase_index + 1 >= w->phase_count ? "Finish Phase" : "Skip Phase");
+    controls[n++] = (RideControl){UI_HIT_TRACKER_SKIP, skip_label, 0, 0};
     if (workout_can_manual_trigger_event(w))
         controls[n++] = (RideControl){UI_HIT_TRACKER_EVENT, "Side-Quest Now", 0, 0};
     controls[n++] = (RideControl){UI_HIT_TRACKER_MUTE, w->settings.sound_enabled ? "Sound On" : "Sound Off", 0, 0};
@@ -1318,12 +1321,20 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
     for (unsigned i = 0; i < n; ++i) {
         const RideControl *b = &controls[i];
         bool end = b->hit == UI_HIT_TRACKER_END;
-        fill_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 8, end ? COL_DANGER : COL_WHITE,
-                        end ? (w->end_confirm_pending ? 255 : 192) : 31);
-        stroke_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 8, 1,
-                          end ? (Rgb){255,138,128} : COL_WHITE, end ? 90 : 45);
+        bool skip_c = b->hit == UI_HIT_TRACKER_SKIP && w->skip_confirm_pending;
+        Rgb btn_col = end ? COL_DANGER : (skip_c ? (Rgb){140, 78, 8} : COL_WHITE);
+        uint8_t btn_a = end ? (w->end_confirm_pending ? 255 : 192) : (skip_c ? 235 : 31);
+        Rgb brd_col = end ? (Rgb){255,138,128} : (skip_c ? COL_AMBER : COL_WHITE);
+        uint8_t brd_a = end ? 90 : (skip_c ? 210 : 45);
+        fill_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 8, btn_col, btn_a);
+        stroke_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 8, 1, brd_col, brd_a);
         ui_font_draw_centered(c, b->x + b->width / 2, TRK_BTN_Y + 22, b->label, 20,
                               UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    }
+    if (w->skip_confirm_pending && n > 1) {
+        const RideControl *skip_btn = &controls[1];
+        ui_font_draw_centered(c, skip_btn->x + skip_btn->width / 2, TRK_BTN_Y - 25,
+                              "Press R again to skip", 16, UI_FONT_SEMIBOLD, COL_AMBER, 255, false);
     }
     if (w->end_confirm_pending && n > 0) {
         const RideControl *end_btn = &controls[n - 1];
@@ -1649,7 +1660,7 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
     h = hash_u64(h, (uint64_t)w->is_running | ((uint64_t)w->is_paused << 1) |
                     ((uint64_t)w->is_event_active << 2) | ((uint64_t)w->completed_naturally << 3) |
                     ((uint64_t)w->end_confirm_pending << 4) | ((uint64_t)w->clear_history_pending << 5) |
-                    ((uint64_t)w->can_undo_skip << 6));
+                    ((uint64_t)w->can_undo_skip << 6) | ((uint64_t)w->skip_confirm_pending << 7));
     h = hash_u64(h, vm->setup_focus);
     h = hash_u64(h, vm->profile_focus);
     h = hash_u64(h, vm->events_scroll);

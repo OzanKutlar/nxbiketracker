@@ -81,7 +81,7 @@ bool appletMainLoop(void) {
         else if (step == 6) now_ns += 1000000000ULL;   // 3s left (ding!)
         else if (step == 7) now_ns += 5000000000ULL;   // enters Zone 2 (phase change!)
         else now_ns += 100000000ULL;
-        return step < 14;
+        return step < 15;
     }
     if (is("pause-and-end-confirm")) {
         if (step == 6) now_ns += 6000000000ULL;        // 6s active while running
@@ -91,9 +91,9 @@ bool appletMainLoop(void) {
         return step < 16;
     }
     if (is("side-quest-flow")) {
-        if (step == 7) now_ns += 10000000000ULL;       // 10s into quest mini-timer
+        if (step == 8) now_ns += 10000000000ULL;       // 10s into quest mini-timer
         else now_ns += 500000000ULL;
-        return step < 14;
+        return step < 17;
     }
     if (is("touch-setup-and-tracker")) {
         now_ns += 500000000ULL;
@@ -188,8 +188,8 @@ u64 padGetButtonsDown(const PadState *pad) {
     }
     if (is("setup-start-complete")) {
         if (step == 2) return HidNpadButton_A; // Start Ride (default focus is START)
-        if (step == 9) return HidNpadButton_R; // Skip Zone 2 -> Cooldown
-        if (step == 11) return HidNpadButton_R; // Finish Cooldown -> Summary
+        if (step == 9 || step == 10) return HidNpadButton_R; // Confirm skip Zone 2 -> Cooldown
+        if (step == 11 || step == 12) return HidNpadButton_R; // Confirm finish Cooldown -> Summary
     }
     if (is("pause-and-end-confirm")) {
         if (step == 2) return HidNpadButton_A; // Start Ride
@@ -201,14 +201,14 @@ u64 padGetButtonsDown(const PadState *pad) {
     }
     if (is("side-quest-flow")) {
         if (step == 2) return HidNpadButton_A; // Start Ride
-        if (step == 3) return HidNpadButton_R; // Skip Warm-up -> Zone 2
-        if (step == 4) return HidNpadButton_Y; // Side-Quest Now
-        if (step == 5) return HidNpadButton_R; // Reroll
-        if (step == 6) return HidNpadButton_Y; // Start Mini-Timer
-        if (step == 8) return HidNpadButton_X; // Reset Mini-Timer
-        if (step == 9) return HidNpadButton_A; // Done - Resume
-        if (step == 10) return HidNpadButton_R; // Skip Zone 2 -> Cooldown
-        if (step == 11) return HidNpadButton_R; // Finish -> Summary
+        if (step == 3 || step == 4) return HidNpadButton_R; // Confirm skip Warm-up -> Zone 2
+        if (step == 5) return HidNpadButton_Y; // Side-Quest Now
+        if (step == 6) return HidNpadButton_R; // Reroll
+        if (step == 7) return HidNpadButton_Y; // Start Mini-Timer
+        if (step == 9) return HidNpadButton_X; // Reset Mini-Timer
+        if (step == 10) return HidNpadButton_A; // Done - Resume
+        if (step == 11 || step == 12) return HidNpadButton_R; // Confirm skip Zone 2 -> Cooldown
+        if (step == 13 || step == 14) return HidNpadButton_R; // Confirm finish -> Summary
     }
     if (is("events-and-history-views")) {
         // Default focus is START (7). Down -> 8 (Events toggle), 9 (Freq), 10 (Customize Events).
@@ -226,7 +226,7 @@ u64 padGetButtonsDown(const PadState *pad) {
     }
     if (is("audio-error-silent") || is("audio-surround-6ch")) {
         if (step == 2) return HidNpadButton_A; // Start Ride
-        if (step == 4) return HidNpadButton_R; // Skip phase
+        if (step == 4 || step == 5) return HidNpadButton_R; // Confirm skip phase
     }
     if (is("focus-loss-and-plus-guard")) {
         if (step == 2) return HidNpadButton_A; // Start Ride
@@ -241,8 +241,8 @@ u64 padGetButtonsDown(const PadState *pad) {
     }
     if (is("haptics-and-undo-skip")) {
         if (step == 2) return HidNpadButton_ZR;    // Start Ride
-        if (step == 3) return HidNpadButton_R;     // Skip Warm-up -> Zone 2 (triggers rumble + undo)
-        if (step == 5) return HidNpadButton_Minus; // Undo skip -> back to Warm-up
+        if (step == 3 || step == 4) return HidNpadButton_R; // Confirm skip Warm-up -> Zone 2
+        if (step == 6) return HidNpadButton_Minus; // Undo skip -> back to Warm-up
     }
     if (is("swkbd-edit-and-list-paging")) {
         if (step == 2) return HidNpadButton_A;     // Add event via swkbd (8 -> 9, auto-scrolls to 3)
@@ -519,8 +519,9 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
             if (step == 7) assert(vm->events_scroll == 2);
         }
         if (is("haptics-and-undo-skip")) {
-            if (step == 3) assert(w->phase_index == 1 && w->can_undo_skip);
-            if (step == 5) assert(w->phase_index == 0 && !w->can_undo_skip);
+            if (step == 3) assert(w->phase_index == 0 && w->skip_confirm_pending && !w->can_undo_skip);
+            if (step == 4) assert(w->phase_index == 1 && w->can_undo_skip && !w->skip_confirm_pending);
+            if (step == 6) assert(w->phase_index == 0 && !w->can_undo_skip);
         }
         printf("UI scr=%d mode=%d main=%u run=%d pause=%d evt=%d endc=%d snd=%d ph=%u/%u ptype=%d act=%llu prem=%llu qdone=%u qtmr=%u hist=%u nat=%d starts=%u ir=%d checks=%u hash=%08x\n",
                (int)w->screen, (int)w->settings.mode, (unsigned)w->settings.main_min,
