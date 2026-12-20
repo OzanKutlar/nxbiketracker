@@ -108,6 +108,11 @@ u64 padGetButtons(const PadState *pad);
 void hidInitializeTouchScreen(void);
 size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count);
 
+typedef enum { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No8 = 7,
+               HidNpadIdType_Handheld = 0x20 } HidNpadIdType;
+enum { HidNpadStyleTag_NpadFullKey = 1, HidNpadStyleTag_NpadHandheld = 2,
+       HidNpadStyleTag_NpadJoyDual = 4, HidNpadStyleTag_NpadJoyRight = 16 };
+
 typedef struct { u32 id; } HidVibrationDeviceHandle;
 typedef struct { float amp_low, freq_low, amp_high, freq_high; } HidVibrationValue;
 Result hidInitializeVibrationDevices(HidVibrationDeviceHandle *handles, size_t total_handles,
@@ -129,10 +134,6 @@ bool appletMainLoop(void);
 Result appletSetAutoSleepDisabled(bool disabled);
 
 // Only the IR calls used by ir_camera.c. Device simulation is test-only.
-typedef enum { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No8 = 7,
-               HidNpadIdType_Handheld = 0x20 } HidNpadIdType;
-enum { HidNpadStyleTag_NpadFullKey = 1, HidNpadStyleTag_NpadHandheld = 2,
-       HidNpadStyleTag_NpadJoyDual = 4, HidNpadStyleTag_NpadJoyRight = 16 };
 u32 hidGetNpadStyleSet(HidNpadIdType id);
 typedef struct { unsigned id; } IrsIrCameraHandle;
 typedef enum { IrsIrCameraStatus_Available, IrsIrCameraStatus_Unsupported,

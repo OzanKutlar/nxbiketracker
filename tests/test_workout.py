@@ -17,10 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeFTP:
-    def __init__(self, fail_connect=False, files=None, fail_rename_to=None):
+    def __init__(self, fail_connect=False, files=None, fail_rename_src=None):
         self.fail_connect = fail_connect
         self.files = dict(files or {})
-        self.fail_rename_to = fail_rename_to
+        self.fail_rename_src = fail_rename_src
         self.dirs = set()
         self.cwd_path = "/"
         self.closed = False
@@ -68,7 +68,7 @@ class FakeFTP:
         del self.files[key]
 
     def rename(self, src, dst):
-        if self.fail_rename_to and dst == self.fail_rename_to:
+        if self.fail_rename_src and src == self.fail_rename_src:
             raise ftplib.error_perm("550 simulated rename error")
         src_key = f"{self.cwd_path}/{src}"
         if src_key not in self.files:
@@ -120,7 +120,7 @@ class BuildAndPackageTests(unittest.TestCase):
             # Failed final rename restores the previous .nro from .bak
             broken = FakeFTP(
                 files={"/switch/nxbiketracker/nxbiketracker.nro": b"OLD-NRO"},
-                fail_rename_to="nxbiketracker.nro",
+                fail_rename_src="nxbiketracker.nro.part",
             )
             with self.assertRaises(RuntimeError):
                 build_runner.deploy(b"NEW-PAYLOAD", "192.168.1.25", 5000, factory=lambda: broken)
@@ -383,7 +383,7 @@ int main(void) {
     assert(out_s.main_min == 50 && !out_s.haptics_enabled && out_s.intervals_main_min == 25);
 
     // UTF-8 BOM, comments, dashes, and Latin/Turkish transliteration in events.txt
-    const char *utf8_ev = "\xEF\xBB\xBF# Commented out quest\nPlank \xE2\x80\x94 30\xE2\x80\x93" "45 sec\n\n  \xC5\x9E\xC4\xB1nav & \xC3\x9Cbungen 2\xC3\x97" "10  \n";
+    const char *utf8_ev = "\xEF\xBB\xBF# Commented out quest\nPlank \xE2\x80\x94 30\xE2\x80\x93" "45 sec\n\n  \xC5\x9E\xC4\xB1nav & \xC3\x9C" "bungen 2\xC3\x97" "10  \n";
     EventList ev;
     assert(storage_events_deserialize(&ev, (const uint8_t *)utf8_ev, strlen(utf8_ev)));
     assert(ev.count == 2);
