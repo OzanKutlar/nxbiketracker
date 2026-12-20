@@ -28,6 +28,7 @@ class AppIntegrationTests(unittest.TestCase):
         ]
         sources = [
             ("source/app.c", "app.o", []),
+            ("source/fitness.c", "fitness.o", []),
             ("source/sd_io.c", "sd_io.o", []),
             ("source/ui.c", "ui.o", []),
             ("source/ui_font_aa.c", "ui_font_aa.o", []),
@@ -63,6 +64,19 @@ class AppIntegrationTests(unittest.TestCase):
         lines = [f for f in frames if f.startswith("CUES ")]
         self.assertEqual(len(lines), 1, frames)
         return lines[0]
+
+    def test_dashboard_weight_note_plan_tabs_and_visibility(self):
+        self.assertTrue(self.run_scenario("dashboard"))
+
+    def test_quick_start_shutdown_then_resume_effort_mood_and_finish(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for scenario in ("quick-start", "continue"):
+                run = subprocess.run([str(self.executable), scenario], cwd=folder,
+                                     text=True, capture_output=True, timeout=10)
+                self.assertEqual(run.returncode, 0, run.stderr)
+            data = Path(folder) / "test_data"
+            self.assertEqual((data / "resume.bin").read_bytes(), bytes(4))
+            self.assertTrue((data / "fitness.bin").stat().st_size > 0)
 
     def test_placement_adjustment_lock_and_release_prompts(self):
         self.assertEqual(self.run_scenario("guide"), ["guide OK"])

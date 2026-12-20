@@ -241,6 +241,95 @@ int main(int argc, char **argv) {
     vm.now_epoch_sec = 1760007100ULL;
     snap(fb, dir, "08b_finished", &vm);
 
+    static Fitness f;
+    vm.fit=&f;
+    vm.activity=NULL;
+    vm.now_epoch_sec=1797760800ULL;
+    today=activity_date_from_epoch(vm.now_epoch_sec);
+    f.today=f.day=activity_date_to_days(today);
+    f.year=today.year; f.month=today.month;
+    f.range=1; f.book.goal=740;
+    vm.activity_year=today.year; vm.activity_month=today.month; vm.selected_date=today;
+    workout_return_to_setup(&w);
+    vm.hist_modal=HIST_MODAL_NONE;
+    snap(fb,dir,"09_first_run",&vm);
+    for(int i=0;i<330;i++) {
+        FitDay *d=fit_day(&f.book,f.today-i,true);
+        if(i%5!=2) d->kg10=783+i/5+(i*7%9);
+        if(i%4==1) {d->rest=1;continue;}
+        if(i%7==4) continue;
+        d->seconds=60*(16+i*17%56);
+        d->kcal10=2*d->seconds/3;
+        d->record=i%41==3;
+        d->completed=d->rides=1;
+    }
+    FitDay *d=fit_day(&f.book,f.today,true);
+    d->seconds=1980; d->kcal10=2360; d->mood=4; d->effort=3;
+    strcpy(d->note,"Easy pace after work. Good energy.");
+    fit_day(&f.book,f.today+1,true)->plan=35;
+    workout_return_to_setup(&w);
+    vm.hist_modal=HIST_MODAL_NONE;
+    snap(fb,dir,"10_today",&vm);
+    f.modal=DAY_EDITOR; f.draft=*fit_day(&f.book,f.today,false);
+    snap(fb,dir,"11_journal",&vm);
+    f.modal=NONE_OPEN; f.tab=FIT_CALENDAR;
+    snap(fb,dir,"12_calendar",&vm);
+    f.tab=FIT_PROGRESS;
+    snap(fb,dir,"13_trend",&vm);
+    f.report=FIT_WEEKS; snap(fb,dir,"14_weeks",&vm);
+    f.report=FIT_MONTH; snap(fb,dir,"15_month",&vm);
+    f.report=FIT_YEAR; snap(fb,dir,"16_year",&vm);
+    f.tab=FIT_PROFILE;
+    snap(fb,dir,"17_profile",&vm);
+    f.saved.active=1234000; f.modal=RESUME_RIDE;
+    snap(fb,dir,"18_restore",&vm);
+    f.tab=FIT_RIDE; f.modal=0;
+    w.settings.profile.enabled=true;
+    w.settings.mode=WORKOUT_MODE_ZONE2;
+    w.settings.main_min=35;
+    w.settings.warmup_half_min=10;
+    w.settings.cooldown_half_min=10;
+    w.settings.events_enabled=false;
+    snap(fb,dir,"19_ride",&vm);
+    workout_start(&w,vm.now_ms);
+    f.session.ghost=2210;
+    for(int i=0;i<21;i++) {
+        vm.now_ms+=60000;
+        workout_tick(&w,vm.now_ms,vm.now_epoch_sec);
+        pulse_take_prompt(&w.pulse,w.total_active_ms);
+        if(i==14 || i==15) continue;
+        pulse_record(&w.pulse,&w.settings.profile,98+i+((i*3)%11),w.total_active_ms);
+        fit_reading(&f.session,&w);
+    }
+    vm.now_ms+=12000;
+    workout_tick(&w,vm.now_ms,vm.now_epoch_sec);
+    cam=(IrCamera){0}; vm.camera=&cam;
+    f.banner_until=vm.now_ms+3000;
+    strcpy(f.banner,"20 min   Strong consistency!");
+    snap(fb,dir,"20_riding",&vm);
+    cam.running=true; cam.quality=IR_VARYING;
+    cam.reading=(HeartReading){.status=HR_STEADY,.raw=124,.count=198,.samples=240,.confirmations=2};
+    snap(fb,dir,"21_capture",&vm);
+    cam.running=false;
+    cam.reading.status=HR_OK;
+    f.modal=RIDE_TOOLS; snap(fb,dir,"22_tools",&vm);
+    f.modal=RATE_RIDE; f.choice=2; snap(fb,dir,"23_effort",&vm);
+    f.modal=0; f.minimal=true;
+    snap(fb,dir,"24_focus",&vm);
+    f.minimal=false; vm.now_ms+=1110000;
+    workout_tick(&w,vm.now_ms,vm.now_epoch_sec);
+    pulse_take_prompt(&w.pulse,w.total_active_ms);
+    snap(fb,dir,"24b_extend",&vm);
+    vm.now_ms+=230000;
+    workout_tick(&w,vm.now_ms,vm.now_epoch_sec);
+    pulse_record(&w.pulse,&w.settings.profile,111,w.total_active_ms);
+    fit_reading(&f.session,&w);
+    pulse_take_prompt(&w.pulse,w.total_active_ms);
+    snap(fb,dir,"25_cooldown",&vm);
+    vm.now_ms+=300000;
+    workout_tick(&w,vm.now_ms,vm.now_epoch_sec);
+    snap(fb,dir,"26_results",&vm);
+    f.modal=REFLECT; f.choice=3; snap(fb,dir,"27_reflect",&vm);
     free(fb);
     return 0;
 }
@@ -264,6 +353,7 @@ def render_all(out_dir):
             "-I" + str(ROOT / "include"),
             str(src),
             str(ROOT / "source/ui.c"),
+            str(ROOT / "source/fitness.c"),
             str(ROOT / "source/ui_font_aa.c"),
             str(ROOT / "source/activity.c"),
             str(ROOT / "source/workout.c"),

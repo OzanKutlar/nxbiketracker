@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <switch.h>
 #include "activity.h"
+#include "fitness.h"
 #include "workout.h"
 #include "ir_camera.h"
 
@@ -135,6 +136,7 @@ enum { GOALS_ROW_TIME, GOALS_ROW_KCAL, GOALS_ROWS };
 
 typedef struct {
     const WorkoutState *workout;
+    const Fitness *fit;
     const IrCamera *camera;
     const ActivityLog *activity;
     unsigned profile_focus;

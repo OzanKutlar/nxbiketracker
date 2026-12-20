@@ -2,6 +2,33 @@
 
 A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for steady Zone 2 aerobic cardio, interval training, and knee-safe side-quests.
 
+## Today, Ride, Calendar, Progress and Profile
+
+Use **L / R** to move between tabs. On a right Joy-Con use **R** to cycle forward and **B** to return to Today. The stick works in place of the directional pad. The touch screen also works on the tabs.
+
+- **Today** shows active time, estimated energy and this week's activity. **A** starts the highlighted action. **ZR** starts the saved workout, using today's planned main minutes if set. **X** opens today's journal and prefills the most recent weight or profile value for review. **Y** plans tomorrow. Select Ride history to see recent rides, effort and mood.
+- **Ride** contains workout setup. Choose the top row to change between steady riding and intervals. Quick start uses that tab's current settings. Starting a planned ride updates the main duration for that mode.
+- **Calendar** uses Left / Right for one day and Up / Down for a week. **X / Y** changes months. Press **A** for a dated entry and **ZR** for activity details and manual exercise. Green bars show progress toward your time goal. Blue bars compare weight within the displayed month. A check means a completed ride or manual entry, a gold spark marks a new longest ride, an outlined circle marks rest, and a clock marks a planned session.
+- **Day editor** uses Up / Down to select a row and Left / Right to adjust. Hold to repeat. Weight is optional and logged once per date in tenths of a kilogram from 30 to 300 kg. When no earlier value is available the first adjustment offers 70 kg as an editable starting value. Confirm your own value before saving. Future dates allow planning and notes only. **A** opens the note keyboard or toggles rest on those rows. **X** clears weight, minutes or a note. **ZR** saves the entire entry from any row. **B** cancels.
+- **Progress** uses Up / Down or A to switch reports. Left / Right changes the weight chart range (7, 30, 90 days or all time), month or year. Daily points represent weigh-ins. The rolling mean uses only recorded weights in the trailing seven calendar days. Weeks start Monday. The month view compares its first and last weigh-ins. The consistency map shows one calendar year.
+- **Profile** holds pulse configuration, activity goals, weight target, weight visibility, scenery and effort reminders. Hiding weight masks the figures on screen. It does not erase or encrypt them. Weigh-ins never change the separate calorie profile.
+
+### Ride controls and results
+
+- **Up** toggles Focus. **Down** logs effort on a five-point scale. Optional reminders appear every 15 active minutes. **Right** starts or skips an enabled pulse check. **Left** undoes a recent phase skip or cycles cooldown prompts. Press **ZR** for ride controls including sound, pulse, focus, effort and extensions. The workout continues while this menu is open.
+- The progress strip shows the phases. White dots mark upcoming scheduled pulse checks. The estimated finish time assumes no further pauses. The previous ride marker shows the active duration of your most recent saved ride in the same mode. It does not measure speed or distance.
+- Encouragement uses active minutes, halfway progress and ride records. The last 30 seconds of the final main interval offer one extra 5 or 10 minutes through **ZR**. The extension is steady in Zone 2 and easy in Intervals. The scheduled cooldown or finish follows automatically if you do nothing.
+- Pulse capture fills a ring as samples and confirmations accumulate. The graph plots accepted BPM readings and leaves gaps across missed checks. Use **Right** just before cooldown and during it for an optional comparison. The app compares the latest accepted main and cooldown readings. Open **X** on Results for the elapsed time between them, the comparison to your previous ride and a five-point mood check. **A** saves mood, **B** skips. On Results **B** returns to Today and **A** opens Ride.
+- The finish animation, audio and rumble use the original completion rules and respect sound and haptic settings. The app estimates pulse and calories. It does not score fitness or prescribe a weight target.
+
+### Storage and interrupted rides
+
+Back up the SD folder before changing versions. The app keeps the existing settings, manual activity, event and ride history formats. New files use versioned binary records with checksums, local to this app. Personal information is readable by anyone with access to the SD card, including backup files.
+
+- `fitness.bin` holds preferences, up to 8,192 dated records, daily ride totals, plans, notes and weigh-ins, plus effort and mood details for the last 50 rides. The first run imports available history. Dates for older rides already dropped from the 50-row file cannot be recovered. Dashboard reports include manual activity. Ride records use tracked sessions only. A day's mood and effort reflect its latest saved ride. Clear History clears ride totals and feedback while keeping weigh-ins, plans, manual entries and notes.
+- `resume.bin` holds the latest unfinished ride, including elapsed time, schedule position, completed activities, pulse estimates and effort. The app checkpoints every 15 seconds, on losing focus and on exit. Double-press **+** to leave a ride unfinished. To end it and record it instead, double-press **B** from the active dashboard. Next launch offers resume or confirmed discard. Resumed timers start paused, with no time added for the interruption. A checkpoint needs matching settings and history. A sudden power loss can lose progress since the last successful write. Raw camera frames and waveforms are never saved.
+- A damaged journal opens read-only. If a save warning appears, preserve the files and their `.bak` copies before attempting recovery.
+
 ## Features
 
 - **Zone 2 Steady & Intervals Modes**: Configure main duration (`30m` / `45m` / `60m` / `90m` presets or custom `1-360m`), Easy/Brisk intervals (`0.5-60m`), Warm-up (`0-30m`), and Cooldown (`0-30m`) with live total ride preview.
@@ -17,7 +44,7 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
 
 ## Interface
 
-The 1280x720 interface uses a midnight palette, animated aqua focus rings and a cycling scene that changes with the ride phase. The large countdown shows the current phase. The top bar tracks the plan, including skipped stages. Active time counts only time spent riding. The results screen compares up to seven saved rides when there are no completed quests to show. A longest-ride badge compares a finished session with the rides still in history.
+The 1280x720 interface uses a midnight palette, animated aqua focus rings and a cycling scene that changes with the ride phase. The large countdown shows the current phase. The top bar tracks the plan, including skipped stages. Active time counts only time spent riding. The results screen compares up to seven saved rides when there are no completed quests to show. The longest-ride badge compares your active time with the daily archive.
 
 ## Controls
 
@@ -25,7 +52,7 @@ The 1280x720 interface uses a midnight palette, animated aqua focus rings and a 
 - **D-Pad / Stick Up & Down**: Navigate options
 - **D-Pad / Stick Left & Right**: Adjust values / toggle options / choose preset
 - **A**: Activate / toggle / open sub-view / start ride when on `START RIDE`
-- **L / R**: Switch between `Zone 2 Steady` and `Intervals`
+- **L / R** changes the main tab. Use Left / Right on the mode row to change workouts.
 - **ZR**: Quick Start Ride
 - Tap a tab, preset, stepper, checkbox or button on the touchscreen. Easy and Brisk durations appear in Intervals mode.
 - Press **X** to switch between Month and 16 weeks, **Y** to switch time and kcal, or **ZL** to log an activity. Tap a day to open its details. Tap the left half of Sound to mute and the right half to cycle levels.
@@ -52,7 +79,7 @@ Use Up/Down to select a setting and Left/Right or the touchscreen buttons to cha
 
 **During a ride** the first check starts with the timer, followed by a prompt at each multiple of 60 active seconds. The placement guide below the timer shows the right Joy-Con and a close-up of its bottom edge. Follow the current prompt. The waveform shows changes in reflected light, and any previous BPM is labeled with its age. Wait for **Lift your thumb** before releasing. The timer keeps running. Tap the bottom strip or press **ZL** to skip an active check or start a new one. Manual checks do not move the minute marks. Pauses and side-quests stop a scan and freeze active time. A scheduled check wakes a dark screen. Sound follows the existing sound setting.
 
-A valid pulse sets the estimated rate going forward. No calories are counted before the first reading or more than two active minutes after the last valid one. The summary shows how much ride time was covered. Average BPM is the mean of successful checks. The profile is stored in plain text in `settings.ini`. History version 2 adds tenths of a kcal, covered seconds, average and peak BPM, and number of checks. Existing version 1 rides are read with no pulse data. Older builds cannot read the new history format. No camera images or pulse traces are written to disk.
+A valid pulse sets the estimated rate going forward. No calories are counted before the first reading or more than two active minutes after the last valid one. The summary shows how much ride time was covered. Average BPM is the mean of successful checks. The profile is stored in plain text in `settings.ini`. History version 2 adds tenths of a kcal, covered seconds, average and peak BPM, and number of checks. Existing version 1 rides are read with no pulse data. Older builds cannot read the new history format. No camera images or raw waveforms are written to disk. Accepted pulse estimates are saved for recovery.
 
 **Limitations.** This experimental optical estimate can mistake rhythmic motion or lighting changes for a pulse. Compare against an independent monitor before relying on the readings. This is not a medical device. Total exercise kcal use [Keytel et al., 2005](https://pubmed.ncbi.nlm.nih.gov/15966347/), Table V, without a fitness measurement. Height is not an input. The study included regular exercisers aged 18-45 and weighing 47-120 kg. Results outside that group are extrapolations.
 
@@ -65,7 +92,7 @@ A valid pulse sets the estimated rate going forward. No calories are counted bef
 - **L**: Toggle Sound On/Off
 - **B**: End Ride (press twice within 4 seconds to confirm)
 - **X** or tap `Screen Off`: Screen Off (any button, touch, phase change, or side-quest wakes it)
-- **+ (Plus)**: Exit (press twice within 4 seconds during an active ride; saves progress if >= 5s)
+- **+ (Plus)**: Exit (press twice within 4 seconds during an active ride; saves a resumable checkpoint)
 
 ### Side-Quest Overlay
 - **A**: Done — Resume Ride
@@ -82,7 +109,7 @@ Run host unit tests (no Switch SDK required):
 ```bash
 python build.py --tests-only
 python build.py --tests-only --sanitize   # with AddressSanitizer + UBSan
-python tools/render_screens.py          # render 34 UI states to build/screenshots/*.ppm
+python tools/render_screens.py          # render 54 UI states to build/screenshots/*.ppm
 ```
 
 Place an optional 256x256 JPEG at `assets/icon.jpg` to override the default Switch Homebrew Menu icon.

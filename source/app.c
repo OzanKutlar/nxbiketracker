@@ -49,6 +49,9 @@ typedef struct {
 
 typedef struct {
     UiContext ui;
+    Fitness fit;
+    StorageIo book_io, resume_io;
+    SdFileCtx book_ctx, resume_ctx;
     ScreenControl screen;
     WorkoutState workout;
     IrCamera camera;
@@ -261,7 +264,7 @@ static bool app_save_activity(App *app, uint64_t now_ms) {
 
 static UiViewModel make_view_model(const App *app, uint64_t now_ms, uint64_t epoch_sec) {
     UiViewModel vm = {
-        .workout = &app->workout,
+        .workout = &app->workout, .fit=&app->fit,
         .camera = &app->camera,
         .activity = &app->activity,
         .profile_focus = app->profile_focus,
@@ -475,7 +478,7 @@ static void open_heartbeat(App *app) {
 
 static void adjust_profile(App *app, unsigned row, int delta) {
     PulseProfile *p = &app->workout.settings.profile;
-    if (row >= PROFILE_ROWS) return;
+    if (row >= PROFILE_ROWS || (row==PROFILE_KG && (app->fit.book.flags&HIDE_KG))) return;
     app->profile_focus = row;
     switch (row) {
     case PROFILE_CHECKS: p->enabled = !p->enabled; break;
@@ -525,9 +528,9 @@ static bool prompt_event_keyboard(const char *header, const char *initial, char 
     if (R_FAILED(swkbdCreate(&kbd, 0))) return false;
     swkbdConfigMakePresetDefault(&kbd);
     swkbdConfigSetHeaderText(&kbd, header ? header : "Side-Quest");
-    swkbdConfigSetGuideText(&kbd, "e.g. Forearm Plank - 45 sec");
+    swkbdConfigSetGuideText(&kbd, cap==80 ? "Energy, sleep or a thought from today" : "e.g. Forearm Plank - 45 sec");
     if (initial && initial[0]) swkbdConfigSetInitialText(&kbd, initial);
-    swkbdConfigSetStringLenMax(&kbd, WORKOUT_EVENT_TEXT_MAX - 1);
+    swkbdConfigSetStringLenMax(&kbd, cap - 1);
     char raw[WORKOUT_EVENT_TEXT_MAX];
     memset(raw, 0, sizeof(raw));
     Result rc = swkbdShow(&kbd, raw, sizeof(raw));
@@ -589,6 +592,7 @@ static void pulse_feedback(App *app, uint64_t now) {
     if (ok && app->workout.screen == SCREEN_TRACKER) {
         ok = pulse_record(&app->workout.pulse, &app->workout.settings.profile,
                           h->bpm, app->workout.total_active_ms);
+        if(ok) fit_reading(&app->fit.session,&app->workout);
     }
     pulse_sound(&app->workout, ok ? WORKOUT_CUE_DING : WORKOUT_CUE_SOFT_TICK, now);
 }
@@ -620,10 +624,13 @@ static void app_update_heartbeat(App *app, uint64_t now, bool focused) {
 }
 
 static void start_ride_action(App *app, uint64_t now_ms) {
+    if(app->fit.retry_history) { app_set_toast(app,now_ms,"Waiting for previous ride to save"); return; }
+    workout_settings_clamp(&app->workout.settings);
     app->settings_dirty = true;
     app_flush_settings(app, now_ms);
     (void)app_save_events(app, now_ms);
     if (workout_start(&app->workout, now_ms)) {
+        fit_start(&app->fit,&app->workout);
         clear_camera(&app->camera);
         app->summary_scroll = 0;
     }
@@ -1027,6 +1034,8 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
     }
 }
 
+#include "fitness_app.inc"
+
 static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t epoch_sec) {
     WorkoutState *w = &app->workout;
     if (down == 0) return false;
@@ -1034,6 +1043,7 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
         app->screen_off = false;
         return true;
     }
+    if(fitness_input(app,down,now_ms,epoch_sec)) return true;
     if ((w->screen == SCREEN_SETUP || w->screen == SCREEN_HISTORY) && app->hist_modal != HIST_MODAL_NONE) {
         if (app->hist_modal == HIST_MODAL_DAY_DETAIL) {
             if (down & HidNpadButton_B) return app_handle_touch_hit(app, UI_HIT_DAY_CLOSE, 0, now_ms, epoch_sec);
@@ -1106,15 +1116,6 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
             app->setup_focus = step_setup_focus(w, app->setup_focus, 1);
             return true;
         }
-        if (down & (HidNpadButton_L | HidNpadButton_R)) {
-            workout_set_mode(&w->settings,
-                             w->settings.mode == WORKOUT_MODE_ZONE2
-                                 ? WORKOUT_MODE_INTERVALS
-                                 : WORKOUT_MODE_ZONE2);
-            if (!setup_focus_enabled(w, app->setup_focus)) app->setup_focus = SETUP_FOCUS_MODE;
-            app_mark_settings_dirty(app, now_ms);
-            return true;
-        }
         if (down & HidNpadButton_ZR) {
             start_ride_action(app, now_ms);
             return true;
@@ -1174,7 +1175,7 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
     if (w->screen == SCREEN_EVENTS) {
         if (down & HidNpadButton_B) { w->screen = SCREEN_SETUP; return true; }
         if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_EVENTS_ADD, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_ZL) return app_handle_touch_hit(app, UI_HIT_EVENTS_UNDO, 0, now_ms, epoch_sec);
+        if (down & (HidNpadButton_ZL|HidNpadButton_AnyLeft)) return app_handle_touch_hit(app, UI_HIT_EVENTS_UNDO, 0, now_ms, epoch_sec);
         if (down & HidNpadButton_ZR) return app_handle_touch_hit(app, UI_HIT_EVENTS_EDIT, app->event_cursor, now_ms, epoch_sec);
         if (down & HidNpadButton_Minus) return app_handle_touch_hit(app, UI_HIT_EVENTS_DELETE, app->event_cursor, now_ms, epoch_sec);
         if (down & HidNpadButton_Y) return app_handle_touch_hit(app, UI_HIT_EVENTS_RELOAD, 0, now_ms, epoch_sec);
@@ -1374,6 +1375,7 @@ static void app_poll_touch(App *app, uint64_t now_ms, uint64_t epoch_sec, bool f
         }
         int tx = tst.touches[0].x < (u32)UI_WIDTH ? (int)tst.touches[0].x : UI_WIDTH - 1;
         int ty = tst.touches[0].y < (u32)UI_HEIGHT ? (int)tst.touches[0].y : UI_HEIGHT - 1;
+        if(fitness_touch(app,tx,ty,now_ms,epoch_sec)) return;
         UiViewModel hit_vm = make_view_model(app, now_ms, epoch_sec);
         unsigned arg = 0;
         UiHit hit = ui_hit_test(&hit_vm, tx, ty, &arg);
@@ -1471,7 +1473,7 @@ int app_run(void) {
     (void)storage_settings_load(&app->workout.settings, &app->settings_io);
     sound_set_volume(app->workout.settings.sound_volume);
     (void)storage_events_load(&app->workout.event_pool, &app->events_io);
-    (void)storage_history_load(&app->workout.history, &app->history_io);
+    bool loaded_history=storage_history_load(&app->workout.history, &app->history_io);
     (void)storage_activity_load(&app->activity, &app->activity_io);
     {
         ActivityDate init_day = activity_date_from_epoch(current_epoch_sec());
@@ -1481,6 +1483,24 @@ int app_run(void) {
     }
 
     app->setup_focus = SETUP_FOCUS_START;
+    app->book_io=sd_io_make(&app->book_ctx,"fitness.bin");
+    app->resume_io=sd_io_make(&app->resume_ctx,"resume.bin");
+    Fitness *f=&app->fit;
+    f->today=f->day=activity_date_to_days(app->selected_date);
+    f->month=app->selected_date.month;
+    f->year=app->selected_date.year;
+    f->range=1;
+    f->locked=!fit_load(&f->book,&app->book_io);
+    unsigned watermark=f->book.imported;
+    // Never interpret a missing or older CSV as an explicit Clear History.
+    if(watermark && (!loaded_history || app->workout.history.lifetime.total_rides<watermark)) {
+        app->workout.history.lifetime.total_rides=watermark;
+        app_set_toast(app,milliseconds(),"Incomplete ride history. Daily archive preserved.");
+    }
+    fit_sync(&f->book,&app->workout.history);
+    if(f->locked) app_set_toast(app,milliseconds(),"Invalid journal. Check fitness.bin and its backup.");
+    else if(watermark!=f->book.imported) journal_write(app,milliseconds());
+    if(fit_read_checkpoint(&f->saved,&app->workout,&app->resume_io)) f->modal=RESUME_RIDE;
     app->was_focused = true;
 
     while (appletMainLoop()) {
@@ -1490,6 +1510,7 @@ int app_run(void) {
         bool focused = (appletGetFocusState() == AppletFocusState_InFocus);
 
         if (app->was_focused && !focused) {
+            f->next_save=0;
             app->screen_off = false;
             app->exit_confirm_pending = false;
             if (app->workout.is_running) {
@@ -1528,10 +1549,10 @@ int app_run(void) {
                 app_set_toast(app, now_ms, "Ride active - press + again to exit");
                 down &= ~(u64)HidNpadButton_Plus;
             } else {
-                workout_save_interrupted(&app->workout, epoch_sec);
-                if (app->workout.history_dirty) {
-                    app->workout.history_dirty = false;
-                    (void)storage_history_save(&app->workout.history, &app->history_io);
+                if(!fit_checkpoint(&app->workout,&f->session,epoch_sec,&app->resume_io)) {
+                    app_set_toast(app,now_ms,"Could not save. End the ride or check SD card.");
+                    app->exit_confirm_pending=false;
+                    continue;
                 }
                 app->screen_off = false;
                 break;
@@ -1544,6 +1565,14 @@ int app_run(void) {
             app->workout.screen == before && before != SCREEN_TRACKER &&
             !app->camera.running && !app->screen_off)
             menu_tick(&app->workout.settings,now_ms);
+        if(f->repeat_dir) {
+            u64 held=focused ? padGetButtons(&pad) : 0;
+            if(!(held & (f->repeat_dir>0 ? HidNpadButton_AnyRight : HidNpadButton_AnyLeft))) f->repeat_dir=0;
+            else if(now_ms>=f->repeat_at) {
+                adjust_journal(app,f->repeat_dir*(++f->repeats>10 && !f->field ? 10 : 1));
+                f->repeat_at=now_ms+80;
+            }
+        }
         app_poll_repeats(app, &pad, now_ms, epoch_sec, focused);
         app_poll_touch(app, now_ms, epoch_sec, focused);
 
@@ -1553,11 +1582,7 @@ int app_run(void) {
             app->workout.woke_screen_req = false;
             app->screen_off = false;
         }
-        if (app->workout.history_dirty) {
-            app->workout.history_dirty = false;
-            if (!storage_history_save(&app->workout.history, &app->history_io))
-                app_set_toast(app, now_ms, "Could not save ride history");
-        }
+        fitness_tick(app,now_ms,epoch_sec,focused);
         drain_cues(&app->workout, now_ms);
         sound_tick(now_ms);
         haptics_tick(now_ms);
@@ -1617,12 +1642,10 @@ int app_run(void) {
     ir_cancel(&app->camera);
     app->screen.retry_backlight_ms = 0;
     backlight_set(&app->screen, false);
-    if (app->workout.is_running) {
-        workout_save_interrupted(&app->workout, current_epoch_sec());
-        if (app->workout.history_dirty) {
-            app->workout.history_dirty = false;
-            (void)storage_history_save(&app->workout.history, &app->history_io);
-        }
+    if(app->workout.is_running) fit_checkpoint(&app->workout,&f->session,current_epoch_sec(),&app->resume_io);
+    if(f->dirty || app->workout.history_dirty) {
+        f->retry_at=0;
+        fitness_tick(app,milliseconds(),current_epoch_sec(),false);
     }
     app_persist_profile(app, milliseconds());
     app_flush_settings(app, milliseconds());

@@ -884,7 +884,7 @@ static void fir(Canvas *c, int x, int base, int h, Rgb col) {
     }
 }
 
-static void panorama(Canvas *c, Rgb sky, bool paused, bool results) {
+static void panorama(Canvas *c, Rgb sky, bool paused, bool results, unsigned motion) {
     int horizon = results ? 566 : 461;
     Rgb far = mix_color(sky, COL_BLUE, 0.56f);
     Rgb mid = mix_color(sky, COL_SKY, 0.29f);
@@ -899,7 +899,7 @@ static void panorama(Canvas *c, Rgb sky, bool paused, bool results) {
     for (int i=0; i<4; ++i)
         fill_round_rect(c, sun_x-64, sun+6+i*9, 128, 2+i, 2, sky, 200);
     for (int i=0; i<12; ++i) {
-        int px = (i*397+59)%1260;
+        int px = (i*397+59+1320-(int)(motion/6%1320))%1320-30;
         int py = horizon-256+(i*61)%110;
         fill_round_rect(c,px,py,27+(i*23)%73,3,1.5f,COL_WHITE,95);
     }
@@ -914,7 +914,7 @@ static void panorama(Canvas *c, Rgb sky, bool paused, bool results) {
     peak(c,0,horizon,100,381,140,mid);
     peak(c,1170,horizon,265,218,112,mid);
     for (int i=0; i<34; ++i) {
-        int x = (i*79)%350;
+        int x = (i*79+350+(i%2 ? 1 : -1)*(int)(motion/2%350))%350;
         int height = 25 + (i*13)%36 + x/9;
         fir(c,i%2 ? 1280-x : x,horizon-30,height,close);
     }
@@ -926,8 +926,8 @@ static void panorama(Canvas *c, Rgb sky, bool paused, bool results) {
     fir(c,1192,horizon,108,COL_HEADER);
     fill_rect(c,0,horizon,1280,660-horizon,COL_HEADER,255);
     fill_rect(c,0,horizon-4,1280,4,COL_BLUE_LIGHT,165);
-    for (int x=0; x<1280; x+=96) fill_rect(c,x,horizon+13,52,3,COL_WHITE,88);
-    draw_rider(c,results ? 132 : 174,horizon-32);
+    for (int x=-(int)(motion%96); x<1280; x+=96) fill_rect(c,x,horizon+13,52,3,COL_WHITE,88);
+    draw_rider(c,results ? (int)motion : 174,horizon-32);
     // Keep the middle of the scene quiet behind the timer, including hour-long rides.
     for (int i=0; i<124; ++i) {
         uint8_t alpha = (uint8_t)(255*i/124);
@@ -939,10 +939,12 @@ static void panorama(Canvas *c, Rgb sky, bool paused, bool results) {
         fill_span(c,0,1280,horizon-10+i,COL_HEADER,(uint8_t)(255*i/31));
 }
 
-static void draw_ambient_backdrop(Canvas *c, Rgb base, const WorkoutState *workout) {
+static void draw_ambient_backdrop(Canvas *c, Rgb base, const UiViewModel *vm) {
+    const WorkoutState *workout=vm->workout;
     if (workout->screen == SCREEN_TRACKER) {
         fill_grad_rect_v(c,0,0,c->w,196,COL_HEADER,base,255);
-        panorama(c, base, workout->is_paused, false);
+        if(vm->fit && (vm->fit->book.flags&STILL_SKY)) fill_grad_rect_v(c,0,196,c->w,c->h-196,base,COL_HEADER,255);
+        else panorama(c,base,workout->is_paused,false,vm->fit ? workout->total_active_ms/32 : 0);
         return;
     }
     fill_grad_rect_v(c,0,0,c->w,c->h,base,COL_HEADER,255);
@@ -1420,7 +1422,7 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         bx = draw_button_hint(c, bx, y + 16, "ZL", "Log", COL_BLUE);
         bx = draw_button_hint(c, bx, y + 16, "ZR", "Start", COL_MINT);
         (void)draw_button_hint(c, bx, y + 16, "+", "Exit", COL_MUTED);
-        const char *hint = "L/R change mode    Tap a day";
+        const char *hint = "L/R tabs    Left/Right adjust";
         int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
         ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 360, false);
     } else if (w->screen == SCREEN_HEARTBEAT) {
@@ -1478,10 +1480,15 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         bx = draw_button_hint(c, bx, y + 16, "L", w->settings.sound_enabled ? "Mute" : "Unmute", COL_MUTED);
         bx = draw_button_hint(c, bx, y + 16, "X", "Screen Off", COL_BLUE);
         bx = draw_button_hint(c, bx, y + 16, "B", w->end_confirm_pending ? "Confirm End" : "End", COL_RED);
-        if (w->can_undo_skip) (void)draw_button_hint(c, bx, y + 16, "-", "Undo", COL_AMBER);
+        if(vm->fit) {
+            bx=draw_button_hint(c,bx,y+16,"ZR","Controls",COL_MINT);
+            if(bx<1010) ui_font_draw(c,1040,y+22,"Up  Focus    Down  Effort",16,UI_FONT_SEMIBOLD,COL_MUTED,255,223,false);
+        }
+        else if (w->can_undo_skip) (void)draw_button_hint(c, bx, y + 16, "-", "Undo", COL_AMBER);
     } else {
         bx = draw_button_hint(c, bx, y + 16, "A", "New Ride", COL_AQUA);
-        (void)draw_button_hint(c, bx, y + 16, "+", "Exit", COL_MUTED);
+        bx=draw_button_hint(c,bx,y+16,"B","Today",COL_MUTED);
+        (void)draw_button_hint(c,bx,y+16,"X","Mood & insights",COL_MINT);
         const char *hint = w->completed_event_count > UI_SUMMARY_ROWS ? "Swipe or press Up/Down to scroll" : "";
         int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
         ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
@@ -1805,7 +1812,7 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, UiAnimator *anim
     for (int i=0;i<2;++i) {
         int x = i ? HOME_TAB_INT_X+HOME_TAB_W-38 : HOME_TAB_Z2_X+10;
         fill_round_rect(c,x,HOME_TAB_Y+8,28,22,6,COL_HEADER,255);
-        ui_font_draw_centered(c,x+14,HOME_TAB_Y+12,i ? "R" : "L",14,UI_FONT_BOLD,COL_WHITE,255,false);
+        ui_font_draw_centered(c,x+14,HOME_TAB_Y+12,i ? ">" : "<",14,UI_FONT_BOLD,COL_WHITE,255,false);
     }
     focus_ring(c, HOME_TAB_Z2_X - 2, HOME_TAB_Y - 2, HOME_STEP_W + 4, HOME_TAB_H + 4, focus[SETUP_FOCUS_MODE].value);
 
@@ -1902,7 +1909,8 @@ static void draw_profile(Canvas *c, const UiViewModel *vm, const UiAnimator *ani
     ui_font_draw_centered(c, 340, 134, "Ride pulse & calorie settings", 16, UI_FONT_REGULAR, COL_MUTED, 255, false);
     char age[16] = "--", kg[16] = "--";
     if (p->age) snprintf(age, sizeof(age), "%u", (unsigned)p->age);
-    if (p->kg) snprintf(kg, sizeof(kg), "%u kg", (unsigned)p->kg);
+    if (vm->fit && (vm->fit->book.flags&HIDE_KG)) strcpy(kg,"Hidden");
+    else if (p->kg) snprintf(kg, sizeof(kg), "%u kg", (unsigned)p->kg);
     const char *labels[] = {"Check every minute", "Gender for calorie formula", "Age in years", "Weight"};
     const char *values[] = {p->enabled ? "On" : "Off",
         p->formula == FORMULA_MALE ? "Male" : p->formula == FORMULA_FEMALE ? "Female" : "--", age, kg};
@@ -2167,6 +2175,19 @@ static void draw_thumb_guide(Canvas *c, int x, int y, ThumbHint hint, uint64_t n
     }
 }
 
+static void capture_ring(Canvas *c,const IrCamera *cam,int x,int y) {
+    const HeartReading *h=&cam->reading;
+    bool weak=cam->quality==IR_DARK || cam->quality==IR_CLIPPED || cam->quality==IR_FLAT ||
+              cam->quality==IR_MOTION || h->status==HR_WEAK;
+    bool done=h->status==HR_OK;
+    float fill=done ? 1 : weak ? 0.06f : 0.55f*clampf((float)h->count/HR_WINDOW,0,1)+0.14f*h->confirmations;
+    draw_arc_aa(c,x,y,22,3,0,1,COL_BTN,255);
+    draw_arc_aa(c,x,y,22,3,0,fill,weak ? COL_AMBER : COL_AQUA,255);
+    draw_heart_icon(c,x,y,16,done ? COL_MINT : COL_RED,255);
+    const char *status=done ? "Locked" : weak ? "Weak" : h->confirmations ? "Steady" : "Settling";
+    ui_font_draw_centered(c,x,y+32,status,15,UI_FONT_BOLD,weak ? COL_AMBER : COL_MINT,255,false);
+}
+
 static bool show_pulse_guide(Canvas *c, const UiViewModel *vm) {
     const WorkoutState *w = vm->workout;
     const IrCamera *cam = vm->camera;
@@ -2185,13 +2206,14 @@ static bool show_pulse_guide(Canvas *c, const UiViewModel *vm) {
     } else {
         draw_thumb_guide(c,240,388,hint,vm->now_ms);
     }
+    capture_ring(c,cam,1004,419);
     fill_rect(c,417,392,1,74,COL_WHITE,55);
     ui_font_draw(c,438,389,success ? "PULSE CHECK COMPLETE" : "RIGHT JOY-CON   /   BOTTOM EDGE",
                  15,UI_FONT_BOLD,hint.color,255,590,false);
     ui_font_draw(c,438,411,hint.title,28,UI_FONT_BOLD,COL_WHITE,255,600,false);
     char result[64];
     if (success) snprintf(result,sizeof(result),"Estimated pulse   /   %u BPM",(unsigned)p->bpm);
-    ui_font_draw(c,438,449,success ? result : hint.detail,19,UI_FONT_SEMIBOLD,COL_MUTED,255,602,false);
+    ui_font_draw(c,438,449,success ? result : hint.detail,18,UI_FONT_SEMIBOLD,COL_MUTED,255,505,false);
     return true;
 }
 
@@ -2292,7 +2314,8 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
     } else {
         draw_thumb_guide(c,703,475,guidance,cam && cam->running ? vm->now_ms : 0);
     }
-    ui_font_draw_wrapped(c,875,475,338,4,21,help,16,UI_FONT_SEMIBOLD,COL_WHITE,255,false);
+    if(cam && (cam->running || h->status==HR_OK)) capture_ring(c,cam,1178,505);
+    ui_font_draw_wrapped(c,875,475,257,4,21,help,16,UI_FONT_SEMIBOLD,COL_WHITE,255,false);
     if (cam && cam->running) {
         action_icon(c, HEART_STOP_X, SUB_BTN_Y, HEART_STOP_W, SUB_BTN_H, ICON_STOP, "Stop test", COL_DANGER, 19);
     } else {
@@ -3117,10 +3140,23 @@ static void draw_history_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
                              it->quests_completed == 1 ? "side-quest" : "side-quests");
                 else snprintf(label, sizeof(label), "%s", date);
                 ui_font_draw(&rows, 84, ry + 35, label, 15, UI_FONT_REGULAR, COL_MUTED, 255, 330, false);
+                const FitJournal *book=vm->fit ? &vm->fit->book : NULL;
+                unsigned number=book && book->imported>i ? book->imported-i : 0;
+                unsigned pos=number%WORKOUT_MAX_HISTORY;
+                bool feedback=number && book->feedback[pos].number==number &&
+                    (book->feedback[pos].checks || book->feedback[pos].mood);
+                if(feedback) {
+                    char a[22]="",b[22]="";
+                    unsigned n=book->feedback[pos].checks;
+                    if(n) snprintf(a,sizeof(a),"Last effort %u/5",book->feedback[pos].effort[n-1].value);
+                    if(book->feedback[pos].mood) snprintf(b,sizeof(b),"Mood %u/5",book->feedback[pos].mood);
+                    snprintf(label,sizeof(label),"%s    %s",a,b);
+                    ui_font_draw(&rows,425,ry+(it->pulse.readings ? 35 : 22),label,15,UI_FONT_SEMIBOLD,COL_MINT,255,620,false);
+                }
                 if (it->pulse.readings) {
                     char summary[140];
                     format_pulse_summary(&it->pulse, summary, sizeof(summary));
-                    ui_font_draw(&rows, 425, ry + 22, summary, 15, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 625, false);
+                    ui_font_draw(&rows, 425, ry + (feedback ? 9 : 22), summary, 15, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 625, false);
                 }
                 char duration[24];
                 workout_format_duration(it->active_sec, false, duration, sizeof(duration));
@@ -3197,7 +3233,7 @@ static void draw_progress_track(Canvas *c, const WorkoutState *w, float progress
         elapsed += w->phases[i].duration_ms;
         int end = (int)(elapsed * (unsigned)usable / w->total_planned_ms) + gap * (int)i;
         float edge = clampf(progress * (float)usable + (float)(gap * (int)i), (float)start, (float)end);
-        fill_rect(c, start, 0, end - start, H, COL_WHITE, 32);
+        fill_rect(c, start, 0, end - start, H, segment_color(w->phases[i].type), 108);
         if (edge > (float)start) {
             Rgb col = segment_color(w->phases[i].type);
             Rgb hi = lighten_color(col, 0.24f);
@@ -3382,7 +3418,11 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
     workout_format_duration(w->total_active_ms / 1000, true, text, sizeof(text));
     draw_text_centered_shadow(c, 640, 56, text, 56, UI_FONT_BOLD, COL_WHITE, 255, true, 120);
     workout_format_duration((workout_remaining_ms(w) + 999ULL) / 1000ULL, false, rem_str, sizeof(rem_str));
-    snprintf(text, sizeof(text), "Ride left  %s", rem_str);
+    time_t eta=(time_t)(vm->now_epoch_sec+(workout_remaining_ms(w)+999)/1000);
+    const struct tm *clock=localtime(&eta);
+    if(clock && !w->is_paused && !w->is_event_active)
+        snprintf(text,sizeof(text),"Ride left  %s    /    Finish ~%02d:%02d",rem_str,clock->tm_hour,clock->tm_min);
+    else snprintf(text,sizeof(text),"Ride left  %s",rem_str);
     int rl_w = ui_font_measure(text, 15, UI_FONT_SEMIBOLD, true) + 26;
     fill_round_rect(c, 640 - rl_w / 2, 118, rl_w, 25, 12.5f, COL_BLACK, 72);
     ui_font_draw_centered(c, 640, 123, text, 15, UI_FONT_SEMIBOLD, COL_WHITE, 225, true);
@@ -3446,6 +3486,12 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
         // Coaching Cue Pill
         const char *cue = w->is_paused ? "Press A or tap Resume to continue" :
                           phase ? workout_phase_cue(phase->type) : "";
+        if(vm->fit && phase && phase->type==PHASE_COOLDOWN && !w->is_paused && !w->can_undo_skip) {
+            const char *steps[]={"Ease your pace","Relax your grip","Settle into a rhythm"};
+            unsigned step=(unsigned)((phase->duration_ms-w->phase_remaining_ms)*3/phase->duration_ms);
+            snprintf(text,sizeof(text),"%s     /     Left for next cue",steps[(step+vm->fit->session.cool_step)%3]);
+            cue=text;
+        }
         int cue_w = ui_font_measure(cue, 19, UI_FONT_SEMIBOLD, false) + 56;
         if (cue_w > 1120) cue_w = 1120;
         fill_round_rect(c, 640 - cue_w / 2, 384, cue_w, 48, 24.0f, COL_BLACK, 96);
@@ -3669,6 +3715,11 @@ static void draw_summary_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
     panel(c, SUM_X, y, SUM_W, SUM_Y + SUM_H - y, 18, COL_CARD_DARK);
 
     if (w->completed_naturally) {
+        for(int r=0;r<3;r++) for(int k=0;k<12;k++) {
+            int x=40+k*13+(int)(30*(1-reveal));
+            fill_rect(c,x,376+r*13,13,13,(r+k)%2 ? COL_HEADER : COL_WHITE,232);
+            fill_rect(c,1267-x,376+r*13,13,13,(r+k)%2 ? COL_HEADER : COL_WHITE,232);
+        }
         const Rgb confetti[] = {COL_RED,COL_AQUA,COL_AMBER,COL_SKY};
         for (int i=0;i<40;++i) {
             int x = 25+(i*71+i*i*3)%175;
@@ -3689,7 +3740,7 @@ static void draw_summary_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
     uint64_t shown_sec = w->total_active_ms / 1000;
     if (reveal < 1) shown_sec = (uint64_t)(shown_sec * reveal);
     workout_format_duration(shown_sec, true, text, sizeof(text));
-    if (longest_saved_ride(w)) {
+    if (vm->fit ? vm->fit->session.record!=0 : longest_saved_ride(w)) {
         fill_round_rect(c,825,y+77,201,34,17,COL_AMBER,255);
         ui_font_draw_centered(c,925,y+86,"Longest saved ride",16,UI_FONT_BOLD,COL_HEADER,255,false);
     }
@@ -4036,6 +4087,8 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
     return UI_HIT_NONE;
 }
 
+#include "fitness_ui.inc"
+
 void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t stride_px,
                          const UiViewModel *vm, UiAnimator *anim) {
     if (!fb || !vm || !vm->workout || width == 0 || height == 0 || stride_px < width) return;
@@ -4044,8 +4097,11 @@ void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t
     if (!anim) anim = &local;
     Rgb bg = update_animation(anim, vm);
     WorkoutScreen scr = vm->workout->screen;
-    draw_ambient_backdrop(&c, bg, vm->workout);
-    if (scr == SCREEN_SUMMARY) panorama(&c, COL_BG_SETUP, false, true);
+    draw_ambient_backdrop(&c, bg, vm);
+    if (scr == SCREEN_SUMMARY) {
+        unsigned pos=vm->workout->completed_naturally ? 28+(unsigned)(140*clampf(anim->results.value,0,1)) : 132;
+        panorama(&c,COL_BG_SETUP,false,true,pos);
+    }
 
     // Subtle vertical screen-entrance lift on newly entered screens.
     float enter_v = clampf(anim->screen_enter.value, 0.0f, 1.0f);
@@ -4056,8 +4112,23 @@ void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t
         view.h = c.h - enter_dy;
     }
 
+    if(scr==SCREEN_SETUP && vm->fit && vm->fit->tab!=FIT_RIDE) {
+        fill_grad_rect_v(&c,0,0,c.w,c.h,COL_BG_SETUP,COL_HEADER,255);
+        fit_tabs(&c,vm);
+        switch(vm->fit->tab) {
+            case FIT_TODAY: fit_today(&c,vm); break;
+            case FIT_CALENDAR: fit_calendar(&c,vm); break;
+            case FIT_PROGRESS: fit_reports(&c,vm); break;
+            case FIT_PROFILE: fit_profile(&c,vm); break;
+        }
+        if(vm->hist_modal==HIST_MODAL_GOALS) { draw_goals_modal(&c,vm,anim); draw_footer(&c,vm); }
+        fit_dialog(&c,vm);
+        draw_toast_pill(&c,vm,anim);
+        return;
+    }
     if (scr == SCREEN_SETUP) panel(&view, 32, 58, 548, 586, 18, COL_CARD_DARK);
-    if (scr != SCREEN_TRACKER) draw_header(&view, vm);
+    if (scr==SCREEN_SETUP && vm->fit) fit_tabs(&view,vm);
+    else if (scr != SCREEN_TRACKER) draw_header(&view, vm);
 
     if (scr == SCREEN_SETUP) draw_setup_screen(&view, vm, anim);
     else if (scr == SCREEN_HEARTBEAT) draw_heartbeat_screen(&view, vm, anim);
@@ -4072,6 +4143,14 @@ void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t
         fill_rect(&c, 0, 0, c.w, c.h - 60, bg, (uint8_t)((1.0f - enter_v) * 110.0f + 0.5f));
     }
     draw_footer(&c, vm);
+    if(vm->fit) {
+        if(scr==SCREEN_TRACKER) fit_ride(&c,vm);
+        if(scr==SCREEN_SUMMARY && vm->fit->finish_ms && vm->now_ms-vm->fit->finish_ms<5000 &&
+           vm->workout->total_active_ms>=600000 && vm->workout->total_active_ms%600000<4000) {
+            label(&c,46,274,24,COL_MINT,164,"%u min!",(unsigned)(vm->workout->total_active_ms/60000));
+        }
+        fit_dialog(&c,vm);
+    }
     draw_toast_pill(&c, vm, anim);
 }
 
@@ -4102,6 +4181,12 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
     const WorkoutState *w = vm->workout;
     const WorkoutSettings *s = &w->settings;
     uint64_t h = 14695981039346656037ULL;
+    if(vm->fit) {
+        h=hash_u64(h,vm->fit->revision);
+        if(w->screen==SCREEN_SUMMARY) h=hash_u64(h,vm->now_ms-vm->fit->finish_ms<5000);
+        if(w->screen==SCREEN_TRACKER && !w->is_paused && !w->is_event_active &&
+           !(vm->fit->book.flags&STILL_SKY)) h=hash_u64(h,vm->now_ms/64);
+    }
     h = hash_u64(h, (uint64_t)w->screen);
     h = hash_u64(h, (uint64_t)s->mode);
     h = hash_u64(h, s->main_min);

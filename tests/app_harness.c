@@ -78,6 +78,10 @@ Result appletReportUserIsActive(void) {
 
 bool appletMainLoop(void) {
     step++;
+    if (!step) return true;
+    if (is("dashboard")) { now_ns+=250000000; return step<29; }
+    if (is("continue")) { now_ns+=250000000; return step<9; }
+    if (is("quick-start")) { now_ns+=step==2 ? 610000000000ULL : 250000000ULL; return step<6; }
     if (is("display-fallback")) {
         now_ns += 5000000000ULL;
         return step < 8;
@@ -198,6 +202,26 @@ void padUpdate(PadState *pad) { (void)pad; }
 
 u64 padGetButtonsDown(const PadState *pad) {
     (void)pad;
+    if(is("dashboard")) {
+        const u64 keys[]={0,HidNpadButton_X,HidNpadButton_Right,HidNpadButton_Right,HidNpadButton_A,
+            HidNpadButton_Y,HidNpadButton_Right,HidNpadButton_Right,HidNpadButton_ZR,
+            HidNpadButton_R,HidNpadButton_R,HidNpadButton_Left,HidNpadButton_A,
+            HidNpadButton_Right,HidNpadButton_Up,HidNpadButton_Up,HidNpadButton_A,
+            HidNpadButton_ZR,HidNpadButton_R,HidNpadButton_Down,HidNpadButton_Down,
+            HidNpadButton_Down,HidNpadButton_R,HidNpadButton_Down,HidNpadButton_Down,
+            HidNpadButton_Down,HidNpadButton_A,HidNpadButton_B,HidNpadButton_Plus};
+        return keys[step];
+    }
+    if(is("quick-start")) {
+        const u64 keys[]={0,HidNpadButton_A,0,HidNpadButton_Down,HidNpadButton_Right,HidNpadButton_A};
+        return keys[step];
+    }
+    if(is("continue")) {
+        const u64 keys[]={0,HidNpadButton_A,HidNpadButton_A,HidNpadButton_B,HidNpadButton_B,
+                          HidNpadButton_X,HidNpadButton_Right,HidNpadButton_A,HidNpadButton_B};
+        return keys[step];
+    }
+    if(!step) return HidNpadButton_R; // Select Ride from Today before existing scenarios.
     if (is("display-fallback") && step == 2) return HidNpadButton_ZR;
     if (is("quest-cursor")) {
         if (step >= 2 && step <= 8) return HidNpadButton_Down;
@@ -375,12 +399,12 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     if (is("touch-setup-and-tracker")) {
         if (step == 2) return emit_touch(states, count, 420, 85);   // Tap Intervals tab
         if (step == 4) return emit_touch(states, count, 100, 132);  // Tap 30m preset
-        if (step == 6) return emit_touch(states, count, 300, 595);  // Tap START RIDE
+        if (step == 6) return emit_touch(states, count, 300, 595);  // Tap START FIT_RIDE
         if (step == 8) return emit_touch(states, count, 160, 540);  // Tap PAUSE
         if (step == 10) return emit_touch(states, count, 860, 540); // Tap SOUND mute
-        if (step == 12) return emit_touch(states, count, 1100, 540);// Tap END RIDE #1
-        if (step == 14) return emit_touch(states, count, 1100, 540);// Tap END RIDE #2
-        if (step == 16) return emit_touch(states, count, 640, 585); // Tap NEW RIDE
+        if (step == 12) return emit_touch(states, count, 1100, 540);// Tap END FIT_RIDE #1
+        if (step == 14) return emit_touch(states, count, 1100, 540);// Tap END FIT_RIDE #2
+        if (step == 16) return emit_touch(states, count, 640, 585); // Tap NEW FIT_RIDE
     }
     return 0;
 }
@@ -546,12 +570,38 @@ Result audoutGetReleasedAudioOutBuffer(AudioOutBuffer **buffer, u32 *num_buffers
 }
 
 void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
+    if(!step && !is("setup-start-complete")) return;
     if (is_black) {
         printf("BLACK black=%d bl=%d hash=%08x\n", last_frame_all_black ? 1 : 0,
                backlight_on ? 1 : 0, (unsigned)last_frame_hash);
     } else if (vm && vm->workout) {
         const WorkoutState *w = vm->workout;
         const WorkoutPhase *p = workout_current_phase(w);
+        const Fitness *f=vm->fit;
+        if(is("dashboard")) {
+            if(step==4) assert(fit_weight(&f->book,f->today)==701);
+            if(step==8) assert(fit_find(&f->book,f->today+1)->plan==10);
+            if(step==10) assert(f->tab==FIT_CALENDAR);
+            if(step==17) {
+                const FitDay *past=fit_find(&f->book,f->today-1);
+                assert(past && past->kg10==700 && strstr(past->note,"Plank"));
+            }
+            if(step==21) assert(f->report==FIT_YEAR && f->tab==FIT_PROGRESS);
+            if(step==27) assert(f->tab==FIT_TODAY && (f->book.flags&HIDE_KG));
+        }
+        if(is("quick-start")) {
+            if(step==2) assert(f->session.last_ten==1 && w->total_active_ms==610000);
+            if(step==5) assert(f->session.checks==1 && f->session.effort[0].value==4);
+        }
+        if(is("continue")) {
+            if(step==1) assert(w->is_paused && w->total_active_ms>=610000 && f->session.checks==1);
+            if(step==4) assert(w->history.count==1 && w->screen==SCREEN_SUMMARY);
+            if(step==7) {
+                assert(f->book.feedback[1].mood==4 && f->book.feedback[1].effort[0].value==4);
+                assert(fit_find(&f->book,f->today)->rides==1);
+            }
+            if(step==8) assert(f->tab==FIT_TODAY && !f->modal);
+        }
         if (is("quest-cursor")) {
             if (step == 8) assert(vm->event_cursor == 7 && vm->events_scroll == 2);
             if (step == 9) assert(!strcmp(w->event_pool.items[7],"Plank - 1.5 min"));
@@ -941,6 +991,7 @@ int main(int argc, char **argv) {
     if (is("guide")) { test_thumb_guide(); return 0; }
     if (is("motion")) { test_motion(); return 0; }
     if (is("targets")) { test_ui_targets(); return 0; }
+    step=~0u;
     int rc = app_run();
     assert(!lbl_active && !psm_active && !fb_active);
     assert(!fake_ir_open && !fake_ir_running);
@@ -965,12 +1016,12 @@ int main(int argc, char **argv) {
     if (is("setup-start-complete")) assert(auto_sleep_disable_calls == 1 && auto_sleep_enable_calls == 1);
     if (is("focus-loss-and-plus-guard")) {
         assert(step == 10);
-        FILE *f = fopen("test_data/history.csv", "rb");
-        assert(f != NULL);
-        char buf[256] = {0};
-        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        FILE *f = fopen("test_data/resume.bin","rb");
+        FitCheckpoint p;
+        assert(f && fread(&p,1,sizeof(p),f)==sizeof(p));
         fclose(f);
-        assert(n > 0 && strstr(buf, "version=2") != NULL && strstr(buf, ",0,7,0,0,") != NULL);
+        assert(p.active/1000==7);
+        assert(!fopen("test_data/history.csv","rb"));
     }
     if (is("volume-preview-and-scaling")) {
         assert(cue_count == 3);
