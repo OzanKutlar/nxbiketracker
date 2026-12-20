@@ -1464,7 +1464,8 @@ static void draw_workout_timeline_bar(Canvas *c, const WorkoutSettings *s, const
     if (warm && ww < 6) ww = 6;
     if (cool && cw < 6) cw = 6;
     int mw = w - ww - cw;
-    if (mw < 8) mw = 8;\n    int cx = x;
+    if (mw < 8) mw = 8;
+    int cx = x;
     if (ww > 0) {
         fill_round_rect(c, cx, y, ww - 1, h, (float)h * 0.5f, COL_SKY, 245);
         cx += ww;
@@ -2778,7 +2779,7 @@ static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm, const UiAn
                 new_kcal = new_kcal > orig->kcal_tenths ? (new_kcal - orig->kcal_tenths) : 0u;
             }
         }
-        char hm[24], kc[24], l1[84], l2[96];
+        char hm[24], kc[24], l1[84], l2[128];
         format_hm_short(new_sec, hm, sizeof(hm));
         format_kcal_whole(new_kcal, kc, sizeof(kc));
         snprintf(l1, sizeof(l1), "Entry: %um  *  %u kcal  (%s)",
