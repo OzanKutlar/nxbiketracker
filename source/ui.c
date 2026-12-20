@@ -684,9 +684,19 @@ static void draw_profile(Canvas *c, const UiViewModel *vm, const UiAnimator *ani
         draw_stepper_row(c, HEART_ROW_Y + (int)i * HEART_ROW_DY, labels[i], values[i], anim->focus[i].value);
 
     bool ready = calories_ready(p);
+    HeartZoneRange z2;
+    char z2_note[192];
     const char *note = !ready ? "Select a formula and enter age and weight for calorie estimates. You can test the camera without a profile."
         : !p->enabled ? "Turn on minute checks to estimate calories during a ride. You can test the camera at any time."
         : "Ride checks start with the timer. Each valid reading is used for up to two active minutes.";
+    if (heart_zone2_range(p, &z2)) {
+        const char *tail = !ready ? "Enter formula & weight for kcal; test anytime."
+            : !p->enabled ? "Enable minute checks to monitor during rides."
+            : "Checks start with the timer; each reading covers up to 2 min.";
+        snprintf(z2_note, sizeof(z2_note), "Zone 2 target: %u-%u BPM (60-70%% est. max HR). %s",
+                 (unsigned)z2.low_bpm, (unsigned)z2.high_bpm, tail);
+        note = z2_note;
+    }
     group_box(c, 52, 398, 576, 92);
     ui_font_draw_wrapped(c, 68, 412, 544, 3, 23, note, 17, UI_FONT_REGULAR, COL_MUTED, 255, false);
     ui_font_draw(c, 56, 505, "Estimates only. Not for medical use.", 17, UI_FONT_SEMIBOLD, COL_AMBER, 255, 560, false);
@@ -840,7 +850,18 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
     Rgb tone = h->status == HR_OK ? COL_GREEN_LIGHT :
                h->status == HR_WEAK || h->status >= HR_UNAVAILABLE ? COL_AMBER : COL_SKY;
     if (cam && cam->running && cam->quality >= IR_FLAT) tone = COL_AMBER;
-    ui_font_draw_centered(c, cx, 252, pulse_status(cam, h), 19, UI_FONT_SEMIBOLD, tone, 255, false);
+    const char *status_line = pulse_status(cam, h);
+    char zone_status[96];
+    HeartZoneRange z2;
+    if (h->status == HR_OK && heart_zone2_range(&vm->workout->settings.profile, &z2)) {
+        HeartZone zone = heart_zone2_classify(&vm->workout->settings.profile, h->bpm);
+        snprintf(zone_status, sizeof(zone_status), "%s  *  %s (%u-%u)",
+                 status_line, heart_zone2_label(zone), (unsigned)z2.low_bpm, (unsigned)z2.high_bpm);
+        status_line = zone_status;
+        if (zone == HR_ZONE_BELOW) tone = COL_SKY;
+        else if (zone == HR_ZONE_ABOVE) tone = COL_AMBER;
+    }
+    ui_font_draw_centered(c, cx, 252, status_line, 19, UI_FONT_SEMIBOLD, tone, 255, false);
     draw_ir_trace(c, h);
     if (h->error) snprintf(text, sizeof(text), "IR error 0x%08X  *  %u frames", (unsigned)h->error, h->samples);
     else if (h->samples && cam) {
@@ -1093,11 +1114,32 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm) {
     char bpm[40] = "-- BPM", kcal[48] = "-- kcal", detail[72] = "Waiting for a reading";
     if (fresh) snprintf(bpm, sizeof(bpm), "%u BPM", (unsigned)p->bpm);
     else if (p->readings) snprintf(bpm, sizeof(bpm), "Stale reading");
-    if (p->readings)
+    if (p->readings) {
+        PulseSummary ps = pulse_summary(p);
         snprintf(detail, sizeof(detail), "%u avg  *  %u peak BPM",
-                 (unsigned)((p->bpm_sum + p->readings / 2) / p->readings), (unsigned)p->peak_bpm);
+                 (unsigned)ps.mean_bpm, (unsigned)ps.peak_bpm);
+    }
     ui_font_draw_centered(c, 220, 74, bpm, 32, UI_FONT_BOLD, COL_WHITE, 255, true);
     ui_font_draw_centered(c, 220, 116, detail, 17, UI_FONT_SEMIBOLD, COL_WHITE, 210, false);
+    HeartZoneRange z2;
+    if (heart_zone2_range(&w->settings.profile, &z2)) {
+        char ztext[44];
+        Rgb zcol = COL_MUTED;
+        if (fresh) {
+            HeartZone zone = heart_zone2_classify(&w->settings.profile, p->bpm);
+            snprintf(ztext, sizeof(ztext), "%s (%u-%u)", heart_zone2_label(zone),
+                     (unsigned)z2.low_bpm, (unsigned)z2.high_bpm);
+            if (zone == HR_ZONE_TARGET) zcol = COL_GREEN_LIGHT;
+            else if (zone == HR_ZONE_BELOW) zcol = COL_SKY;
+            else if (zone == HR_ZONE_ABOVE) zcol = COL_AMBER;
+        } else {
+            snprintf(ztext, sizeof(ztext), "Zone 2: %u-%u BPM",
+                     (unsigned)z2.low_bpm, (unsigned)z2.high_bpm);
+        }
+        int zw = ui_font_measure(ztext, 15, UI_FONT_SEMIBOLD, false) + 22;
+        fill_round_rect(c, 220 - zw / 2, 141, zw, 26, 13, COL_BLACK, 90);
+        ui_font_draw_centered(c, 220, 147, ztext, 15, UI_FONT_SEMIBOLD, zcol, 255, false);
+    }
     if (p->covered_ms) snprintf(kcal, sizeof(kcal), "%.1f kcal", p->kcal);
     const char *rate = "Estimate paused";
     if (!calories_ready(&w->settings.profile)) rate = "Complete profile for kcal";
@@ -1547,7 +1589,7 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
             h = hash_u64(h, p->readings);
             h = hash_u64(h, p->bpm);
             h = hash_u64(h, p->peak_bpm);
-            h = hash_u64(h, p->bpm_sum);
+            h = hash_u64(h, pulse_summary(p).mean_bpm);
             h = hash_u64(h, (uint64_t)(p->kcal * 10.0));
             h = hash_u64(h, p->covered_ms > 0 ? 1ULL : 0ULL);
             h = hash_u64(h, pulse_current(p, w->total_active_ms) ? 1ULL : 0ULL);

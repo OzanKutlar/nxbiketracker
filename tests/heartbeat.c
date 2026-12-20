@@ -9,7 +9,7 @@ u64 armGetSystemTick(void) { return now_ms * 1000000ULL; }
 u64 armTicksToNs(u64 ticks) { return ticks; }
 
 static void test_signal(void) {
-    const unsigned rates[] = {48, 62, 75, 96, 120, 154, 180, 202};
+    const unsigned rates[] = {42, 48, 62, 75, 96, 120, 154, 180, 202};
     for (unsigned k = 0; k < sizeof(rates) / sizeof(rates[0]); k++) {
         HeartReading h = {0};
         // Uneven arrival times, drift and small high-frequency noise.
@@ -136,6 +136,15 @@ static void test_contact(void) {
     assert(cam.quality == IR_MOTION && !cam.reading.bpm);
     cam = scan(FAKE_SLOW_FRAMES);
     assert(cam.quality == IR_SLOW && cam.fps < 8 && !cam.reading.bpm);
+    cam = scan(FAKE_ADAPT_DARK);
+    assert(cam.reading.status == HR_OK && cam.reading.bpm >= 118 && cam.reading.bpm <= 122);
+    assert(cam.adjustments >= 1 && cam.exposure_idx > 1);
+    cam = scan(FAKE_ADAPT_BRIGHT);
+    assert(cam.reading.status == HR_OK && cam.reading.bpm >= 118 && cam.reading.bpm <= 122);
+    assert(cam.adjustments == 1 && cam.exposure_idx == 0);
+    cam = scan(FAKE_EDGE_CLIP);
+    assert(cam.reading.status == HR_OK && cam.reading.bpm >= 118 && cam.reading.bpm <= 122);
+    assert(cam.clipped_pct > 30 && cam.clipped_pct < 55);
 }
 
 static void test_discovery(void) {
@@ -207,7 +216,28 @@ static void test_ride(void) {
     assert(!workout_request_end(&w, 340000, 340));
     assert(workout_request_end(&w, 340100, 340));
     PulseSummary s = w.history.items[0].pulse;
-    assert(s.mean_bpm == 135 && s.peak_bpm == 150 && s.readings == 2 && s.covered_sec == 180);
+    // Time-weighted average: 60s @ 120 BPM + 120s @ 150 BPM -> 140 BPM
+    assert(s.mean_bpm == 140 && s.peak_bpm == 150 && s.readings == 2 && s.covered_sec == 180);
+
+    // Zone 2 target range (Tanaka 60-70%) & classification
+    HeartZoneRange z2 = {0};
+    PulseProfile no_age = {.enabled = true};
+    assert(!heart_zone2_range(&no_age, &z2));
+    assert(heart_zone2_classify(&no_age, 120) == HR_ZONE_UNKNOWN);
+    assert(heart_zone2_range(p, &z2) && z2.low_bpm == 112 && z2.high_bpm == 131);
+    assert(heart_zone2_classify(p, 100) == HR_ZONE_BELOW);
+    assert(heart_zone2_classify(p, 120) == HR_ZONE_TARGET);
+    assert(heart_zone2_classify(p, 145) == HR_ZONE_ABOVE);
+
+    // Time-weighted BPM still works without a calorie profile, and falls back when duration is 0
+    RidePulse bp_only = {0};
+    PulseProfile age_only = {.enabled = true, .age = 40};
+    assert(pulse_record(&bp_only, &age_only, 100, 0));
+    assert(pulse_summary(&bp_only).mean_bpm == 100);
+    pulse_advance(&bp_only, 0, 10000);
+    assert(pulse_record(&bp_only, &age_only, 140, 10000));
+    pulse_advance(&bp_only, 10000, 30000);
+    assert(pulse_summary(&bp_only).mean_bpm == 130 && pulse_summary(&bp_only).covered_sec == 0);
     assert(workout_start(&w, 350000) && !r->readings && !r->covered_ms && !r->next_ms);
     w.settings.main_min = 1;
     w.settings.warmup_half_min = w.settings.cooldown_half_min = 0;

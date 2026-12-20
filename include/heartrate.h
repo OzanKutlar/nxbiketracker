@@ -13,7 +13,7 @@ typedef struct {
     HeartStatus status;
     uint64_t last_ms, next_ms;
     float raw, trace[HR_WINDOW];
-    unsigned samples, count, since_check, candidate, confirmations, bpm;
+    unsigned samples, head, count, since_check, candidate, confirmations, bpm;
     uint32_t error;
 } HeartReading;
 

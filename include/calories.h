@@ -10,6 +10,18 @@ enum {
 };
 
 typedef enum { FORMULA_UNSET, FORMULA_FEMALE, FORMULA_MALE } CalorieFormula;
+typedef enum {
+    HR_ZONE_UNKNOWN = 0,
+    HR_ZONE_BELOW = 1,
+    HR_ZONE_TARGET = 2,
+    HR_ZONE_ABOVE = 3,
+} HeartZone;
+
+typedef struct {
+    uint16_t low_bpm;
+    uint16_t high_bpm;
+} HeartZoneRange;
+
 typedef struct {
     bool enabled;
     CalorieFormula formula;
@@ -23,6 +35,7 @@ typedef struct {
 
 typedef struct {
     uint64_t next_ms, accepted_ms, covered_ms;
+    uint64_t bpm_covered_ms, bpm_weighted_ms;
     uint32_t bpm_sum;
     uint16_t bpm, peak_bpm, readings;
     double kcal, kcal_per_min;
@@ -30,6 +43,9 @@ typedef struct {
 
 bool calories_ready(const PulseProfile *profile);
 double calories_rate(const PulseProfile *profile, unsigned bpm);
+bool heart_zone2_range(const PulseProfile *profile, HeartZoneRange *out);
+HeartZone heart_zone2_classify(const PulseProfile *profile, unsigned bpm);
+const char *heart_zone2_label(HeartZone zone);
 bool pulse_take_prompt(RidePulse *ride, uint64_t active_ms);
 bool pulse_record(RidePulse *ride, const PulseProfile *profile, unsigned bpm, uint64_t active_ms);
 bool pulse_current(const RidePulse *ride, uint64_t active_ms);

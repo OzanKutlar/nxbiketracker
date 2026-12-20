@@ -16,6 +16,39 @@ double calories_rate(const PulseProfile *p, unsigned bpm) {
     return kj > 0 ? kj / 4.184 : 0;
 }
 
+// Tanaka et al. (2001) estimated max HR = 208 - 0.7 * age; Zone 2 = 60-70%.
+bool heart_zone2_range(const PulseProfile *p, HeartZoneRange *out) {
+    if (!p || p->age < PROFILE_MIN_AGE || p->age > PROFILE_MAX_AGE) return false;
+    double hr_max = 208.0 - 0.7 * (double)p->age;
+    uint16_t lo = (uint16_t)(hr_max * 0.60 + 0.5);
+    uint16_t hi = (uint16_t)(hr_max * 0.70 + 0.5);
+    if (lo < PULSE_MIN_BPM) lo = PULSE_MIN_BPM;
+    if (hi > PULSE_MAX_BPM) hi = PULSE_MAX_BPM;
+    if (out) {
+        out->low_bpm = lo;
+        out->high_bpm = hi;
+    }
+    return true;
+}
+
+HeartZone heart_zone2_classify(const PulseProfile *p, unsigned bpm) {
+    HeartZoneRange r;
+    if (!heart_zone2_range(p, &r) || bpm < PULSE_MIN_BPM || bpm > PULSE_MAX_BPM)
+        return HR_ZONE_UNKNOWN;
+    if (bpm < r.low_bpm) return HR_ZONE_BELOW;
+    if (bpm > r.high_bpm) return HR_ZONE_ABOVE;
+    return HR_ZONE_TARGET;
+}
+
+const char *heart_zone2_label(HeartZone zone) {
+    switch (zone) {
+    case HR_ZONE_BELOW: return "Below Zone 2";
+    case HR_ZONE_TARGET: return "In Zone 2";
+    case HR_ZONE_ABOVE: return "Above Zone 2";
+    default: return "";
+    }
+}
+
 bool pulse_take_prompt(RidePulse *r, uint64_t ms) {
     if (!r || ms < r->next_ms) return false;
     // Anchor to ride time. Collapse missed intervals into a single request.
@@ -40,19 +73,26 @@ bool pulse_current(const RidePulse *r, uint64_t ms) {
 }
 
 void pulse_advance(RidePulse *r, uint64_t ms, uint64_t step_ms) {
-    if (!pulse_current(r, ms) || r->kcal_per_min <= 0) return;
+    if (!pulse_current(r, ms)) return;
     uint64_t left = PULSE_VALID_MS - (ms - r->accepted_ms);
     uint64_t covered = step_ms < left ? step_ms : left;
-    r->covered_ms += covered;
-    r->kcal += r->kcal_per_min * (double)covered / 60000.0;
+    r->bpm_covered_ms += covered;
+    r->bpm_weighted_ms += (uint64_t)r->bpm * covered;
+    if (r->kcal_per_min > 0) {
+        r->covered_ms += covered;
+        r->kcal += r->kcal_per_min * (double)covered / 60000.0;
+    }
 }
 
 PulseSummary pulse_summary(const RidePulse *r) {
     if (!r || !r->readings) return (PulseSummary){0};
+    uint16_t mean = r->bpm_covered_ms > 0
+        ? (uint16_t)((r->bpm_weighted_ms + r->bpm_covered_ms / 2ULL) / r->bpm_covered_ms)
+        : (uint16_t)((r->bpm_sum + r->readings / 2u) / r->readings);
     return (PulseSummary){
         .kcal_tenths = (uint32_t)(r->kcal * 10.0 + 0.5),
         .covered_sec = (uint32_t)(r->covered_ms / 1000),
-        .mean_bpm = (uint16_t)((r->bpm_sum + r->readings / 2u) / r->readings),
+        .mean_bpm = mean,
         .peak_bpm = r->peak_bpm, .readings = r->readings,
     };
 }

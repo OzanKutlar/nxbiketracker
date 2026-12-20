@@ -3,6 +3,8 @@
 
 unsigned fake_ir_mode, fake_ir_starts;
 bool fake_ir_open, fake_ir_running;
+static u64 fake_ir_exposure;
+static u32 fake_ir_gain;
 
 static u64 clock_ms(void) {
     return armTicksToNs(armGetSystemTick()) / 1000000;
@@ -74,9 +76,12 @@ Result irsRunImageTransferProcessor(IrsIrCameraHandle handle, const IrsImageTran
                                     size_t size) {
     assert(fake_ir_open && !fake_ir_running && hidGetNpadStyleSet(handle.id));
     assert(config && config->format == IrsImageTransferProcessorFormat_20x15 && !(size % 4096));
-    assert(config->light_target == 2 && config->gain == 1 && config->exposure_time == 50000);
+    assert(config->light_target == 2 && config->gain >= 1 && config->gain <= 4);
+    assert(config->exposure_time >= 20000 && config->exposure_time <= 200000);
     if (fake_ir_mode == FAKE_WAKING && clock_ms() < 750) return 0x203;
     if (fake_ir_mode == FAKE_RUN_FAIL || fake_ir_mode == FAKE_UNSUPPORTED) return 0x202;
+    fake_ir_exposure = config->exposure_time;
+    fake_ir_gain = config->gain;
     ++fake_ir_starts;
     fake_ir_running = true;
     return 0;
@@ -98,6 +103,26 @@ Result irsGetImageTransferProcessorState(IrsIrCameraHandle handle, void *buffer,
     if (fake_ir_mode == FAKE_SLOW_FRAMES) out->sampling_number = clock_ms() / 160;
     if (fake_ir_mode == FAKE_COVER)
         level = clock_ms() < 800 ? room_light() : 100 + (light() - 100) * 0.1f;
+    if (fake_ir_mode == FAKE_ADAPT_DARK)
+        level = (fake_ir_exposure <= 50000 && fake_ir_gain == 1) ? 2.0f : light();
+    if (fake_ir_mode == FAKE_ADAPT_BRIGHT)
+        level = fake_ir_exposure >= 50000 ? 255.0f : light();
+    if (fake_ir_mode == FAKE_EDGE_CLIP) {
+        u8 *px = (u8 *)buffer;
+        unsigned inner_n = 16 * 11;
+        unsigned total = (unsigned)(light() * inner_n);
+        unsigned idx = 0;
+        for (unsigned y = 0; y < 15; ++y) {
+            for (unsigned x = 0; x < 20; ++x) {
+                if (x < 2 || x >= 18 || y < 2 || y >= 13) px[y * 20 + x] = 255;
+                else {
+                    px[y * 20 + x] = (u8)(total / inner_n + (idx < total % inner_n));
+                    ++idx;
+                }
+            }
+        }
+        return 0;
+    }
     unsigned total = (unsigned)(level * size);
     for (unsigned i = 0; i < size; ++i) ((u8 *)buffer)[i] = (u8)(total / size + (i < total % size));
     return 0;

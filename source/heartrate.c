@@ -1,7 +1,24 @@
 #include "heartrate.h"
 #include <string.h>
 
-enum { MARGIN = 12, N = HR_WINDOW - 2 * MARGIN, MAX_LAG = 38 };
+enum {
+    MARGIN = 16,
+    N = HR_WINDOW - 2 * MARGIN,
+    MAX_LAG = 38,
+    CORR_LIMIT = 3 * MAX_LAG + 10,
+    HR_CHECK_STEP = HR_HZ / 2,
+};
+
+static void linearize_trace(const HeartReading *h, float *dst) {
+    unsigned head = h->head % HR_WINDOW;
+    unsigned first = HR_WINDOW - head;
+    if (first >= h->count) {
+        memcpy(dst, h->trace + head, h->count * sizeof(float));
+    } else {
+        memcpy(dst, h->trace + head, first * sizeof(float));
+        memcpy(dst + first, h->trace, (h->count - first) * sizeof(float));
+    }
+}
 
 static float local_change(const float *p) {
     float sum = 0;
@@ -16,10 +33,12 @@ static float local_change(const float *p) {
 
 unsigned heart_wave(const HeartReading *h, float *out, unsigned capacity) {
     if (!h || !out || h->count <= 2 * MARGIN || h->count > HR_WINDOW) return 0;
+    float linear[HR_WINDOW];
+    linearize_trace(h, linear);
     unsigned n = h->count - 2 * MARGIN;
     if (n > capacity) n = capacity;
     unsigned first = h->count - MARGIN - n;
-    for (unsigned i = 0; i < n; ++i) out[i] = local_change(h->trace + first + i);
+    for (unsigned i = 0; i < n; ++i) out[i] = local_change(linear + first + i);
     return n;
 }
 
@@ -52,9 +71,11 @@ static float correlation(const float *x, int lag) {
 }
 
 static unsigned estimate(const float *raw) {
-    float x[N], c[N];
+    float x[N], c[CORR_LIMIT + 1];
     if (!filter_signal(raw, x)) return 0;
-    for (int i = 0; i < N; ++i) c[i] = correlation(x, i);
+    const int max_corr = CORR_LIMIT < N ? CORR_LIMIT : (N - 1);
+    c[0] = 1.0f;
+    for (int i = 1; i <= max_corr; ++i) c[i] = correlation(x, i);
 
     // Confirm the first plausible peak over two more cycles. If it is too
     // weak, don't fall through to a multiple and report a slower pulse.
@@ -64,7 +85,7 @@ static unsigned estimate(const float *raw) {
         float period = (float)i;
         for (int cycle = 1; cycle <= 3; ++cycle) {
             int center = (int)(period * cycle + 0.5f);
-            if (center < 3 || center + 3 >= N) return 0;
+            if (center < 3 || center + 3 > max_corr) return 0;
             int lag = center;
             if (cycle > 1) {
                 for (int j = center - 2; j <= center + 2; ++j)
@@ -85,7 +106,9 @@ static unsigned estimate(const float *raw) {
 }
 
 static void evaluate(HeartReading *h) {
-    unsigned bpm = estimate(h->trace);
+    float linear[HR_WINDOW];
+    linearize_trace(h, linear);
+    unsigned bpm = estimate(linear);
     if (!bpm) {
         h->status = HR_WEAK;
         h->confirmations = 0;
@@ -102,12 +125,14 @@ static void evaluate(HeartReading *h) {
 
 static void append(HeartReading *h, float value) {
     if (h->count == HR_WINDOW) {
-        memmove(h->trace, h->trace + 1, (HR_WINDOW - 1) * sizeof(float));
-        --h->count;
+        h->trace[h->head % HR_WINDOW] = value;
+        h->head = (h->head + 1u) % HR_WINDOW;
+    } else {
+        h->trace[(h->head + h->count) % HR_WINDOW] = value;
+        ++h->count;
     }
-    h->trace[h->count++] = value;
     ++h->since_check;
-    if (h->count == HR_WINDOW && h->since_check >= HR_HZ) {
+    if (h->count == HR_WINDOW && h->since_check >= HR_CHECK_STEP) {
         h->since_check = 0;
         evaluate(h);
     }
@@ -116,7 +141,7 @@ static void append(HeartReading *h, float value) {
 void heart_feed(HeartReading *h, uint64_t ms, float value) {
     if (!h || h->status == HR_OK || (h->samples && ms <= h->last_ms)) return;
     if (!(value >= 0 && value <= 65535)) {
-        h->count = h->confirmations = h->since_check = 0;
+        h->head = h->count = h->confirmations = h->since_check = 0;
         h->status = HR_WEAK;
         return;
     }
@@ -124,7 +149,7 @@ void heart_feed(HeartReading *h, uint64_t ms, float value) {
     float change = value - h->raw;
     bool moved = change > h->raw * 0.18f || change < -h->raw * 0.18f;
     if (!h->count || dt > 200 || moved || value == 0) {
-        h->count = h->confirmations = h->since_check = 0;
+        h->head = h->count = h->confirmations = h->since_check = 0;
         h->status = value > 0 ? HR_COLLECT : HR_WAIT;
         h->next_ms = ms + 1000 / HR_HZ;
         append(h, value);

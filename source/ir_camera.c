@@ -3,7 +3,21 @@
 
 enum {
     DISCOVERY_MS = 1500, PROBE_MS = 100, STARTUP_MS = 3000, STALL_MS = 2000,
-    QUALITY_MS = 1000, IR_PIXELS = 20 * 15, IR_WORK_SIZE = 0x100000
+    QUALITY_MS = 500, IR_PIXELS = 20 * 15, IR_WORK_SIZE = 0x100000,
+    IR_EXPOSURE_DEFAULT = 1, IR_EXPOSURE_COUNT = 4, IR_MAX_ADJUSTMENTS = 3,
+};
+
+typedef struct {
+    u32 light_target;
+    u32 gain;
+    u64 exposure_time;
+} IrExposureStep;
+
+static const IrExposureStep EXPOSURE_STEPS[IR_EXPOSURE_COUNT] = {
+    {2, 1, 20000},   // ultra-dim (reduces fingertip clipping)
+    {2, 1, 50000},   // default dim
+    {2, 2, 100000},  // medium boost
+    {2, 4, 200000},  // high boost (rescues dark contact)
 };
 
 static Result stop_processor(IrCamera *cam) {
@@ -64,10 +78,10 @@ static Result run_image(IrCamera *cam) {
     IrsImageTransferProcessorConfig cfg;
     irsGetDefaultImageTransferProcessorConfig(&cfg);
     cfg.format = IrsImageTransferProcessorFormat_20x15;
-    // Dim illumination, minimum gain, and short integration time for a fingertip.
-    cfg.light_target = 2;
-    cfg.gain = 1;
-    cfg.exposure_time = 50000;    // ns
+    uint8_t idx = cam->exposure_idx < IR_EXPOSURE_COUNT ? cam->exposure_idx : IR_EXPOSURE_DEFAULT;
+    cfg.light_target = EXPOSURE_STEPS[idx].light_target;
+    cfg.gain = EXPOSURE_STEPS[idx].gain;
+    cfg.exposure_time = EXPOSURE_STEPS[idx].exposure_time;
     return irsRunImageTransferProcessor(cam->handle, &cfg, IR_WORK_SIZE);
 }
 
@@ -77,6 +91,7 @@ static void reset_stream(IrCamera *cam, uint64_t now) {
     cam->last_frame = 0;
     cam->last_error = 0;
     cam->quality = IR_SETTLING;
+    cam->bad_streak = 0;
     cam->fps = cam->window_frames = cam->clipped_pct = 0;
     memset(cam->grid, 0, sizeof(cam->grid));
 }
@@ -120,7 +135,7 @@ static void discover(IrCamera *cam, uint64_t now) {
 void ir_begin(IrCamera *cam, uint64_t now) {
     if (!cam) return;
     ir_cancel(cam);
-    *cam = (IrCamera){.started_ms = now, .session_ms = now};
+    *cam = (IrCamera){.started_ms = now, .session_ms = now, .exposure_idx = IR_EXPOSURE_DEFAULT};
     Result rc = irsInitialize();
     if (R_FAILED(rc)) { finish(cam, HR_ERROR, rc); return; }
     cam->initialized = cam->running = true;
@@ -136,28 +151,46 @@ static bool read_image(IrCamera *cam, float *level) {
     if (cam->reading.samples && frame.sampling_number <= cam->last_frame) return false;
     cam->last_frame = frame.sampling_number;
     unsigned sum = 0, clipped = 0;
-    // Each preview cell represents a 2 x 3 pixel block. Keep all 300
-    // values in the floating-point mean to preserve sub-level changes.
+    unsigned usable_sum = 0, usable_count = 0;
+    unsigned roi_sum = 0, roi_count = 0;
+    // Each preview cell represents a 2 x 3 pixel block. Keep all 300 pixels
+    // in the mean when unclipped; otherwise exclude saturated/dark edge leaks
+    // and prefer the central 16 x 11 ROI.
     for (unsigned i = 0; i < 50; ++i) {
-        unsigned base = (i / 10) * 60 + (i % 10) * 2;
+        unsigned bx = (i % 10) * 2;
+        unsigned by = (i / 10) * 3;
+        unsigned base = by * 20 + bx;
         unsigned block = 0;
         for (unsigned y = 0; y < 3; ++y) {
+            unsigned py = by + y;
             for (unsigned x = 0; x < 2; ++x) {
+                unsigned px = bx + x;
                 unsigned pixel = image[base + y * 20 + x];
                 block += pixel;
-                if (pixel >= 250) ++clipped;
+                if (pixel >= 250) {
+                    ++clipped;
+                } else if (pixel >= 5) {
+                    usable_sum += pixel;
+                    ++usable_count;
+                    if (px >= 2 && px < 18 && py >= 2 && py < 13) {
+                        roi_sum += pixel;
+                        ++roi_count;
+                    }
+                }
             }
         }
         cam->grid[i] = (uint8_t)(block / 6);
         sum += block;
     }
     cam->clipped_pct = clipped * 100 / IR_PIXELS;
-    *level = (float)sum / IR_PIXELS;
+    if (usable_count == IR_PIXELS) *level = (float)sum / IR_PIXELS;
+    else if (roi_count >= 32) *level = (float)roi_sum / (float)roi_count;
+    else if (usable_count >= 32) *level = (float)usable_sum / (float)usable_count;
+    else *level = (float)sum / IR_PIXELS;
     return true;
 }
 
-// Use a whole second of fresh frames, independent of the detector's
-// resampled window. A constant nonzero stream can be just as unusable as zero.
+// Evaluate fresh frames every 500 ms for fast recovery from transient motion.
 static void check_light(IrCamera *cam, uint64_t now, float value) {
     if (!cam->window_frames) {
         cam->window_ms = now;
@@ -179,6 +212,19 @@ static void check_light(IrCamera *cam, uint64_t now, float value) {
     else if (cam->fps < 8) cam->quality = IR_SLOW;
     else if (cam->high - cam->low > 0.16f * cam->high) cam->quality = IR_MOTION;
     else cam->quality = IR_VARYING;
+    if (cam->quality == IR_DARK || cam->quality == IR_CLIPPED) cam->bad_streak++;
+    else cam->bad_streak = 0;
+}
+
+static bool adapt_exposure(IrCamera *cam, uint64_t now, int dir) {
+    if (cam->adjustments >= IR_MAX_ADJUSTMENTS) return false;
+    if (now - cam->session_ms + 6000ULL >= IR_SESSION_LIMIT_MS) return false;
+    int next = (int)cam->exposure_idx + dir;
+    if (next < 0 || next >= IR_EXPOSURE_COUNT) return false;
+    cam->exposure_idx = (uint8_t)next;
+    cam->adjustments++;
+    begin_image(cam, now);
+    return true;
 }
 
 void ir_poll(IrCamera *cam, uint64_t now) {
@@ -196,6 +242,10 @@ void ir_poll(IrCamera *cam, uint64_t now) {
         if (!h->samples) cam->started_ms = now; // Give the detector a full measurement window.
         cam->last_error = 0;
         check_light(cam, now, level);
+        if (cam->bad_streak >= 2) {
+            int dir = cam->quality == IR_DARK ? 1 : (cam->quality == IR_CLIPPED ? -1 : 0);
+            if (dir && adapt_exposure(cam, now, dir)) return;
+        }
         // Keep raw light and frame timing for positioning. Break the
         // estimate across unusable frames, including sustained motion.
         bool invalid = (cam->quality != IR_SETTLING && cam->quality != IR_VARYING) ||
@@ -203,7 +253,7 @@ void ir_poll(IrCamera *cam, uint64_t now) {
         heart_feed(h, now, invalid ? 0 : level);
         if (invalid) {
             h->raw = level;
-            h->count = 0;
+            h->head = h->count = 0;
             h->status = HR_WAIT;
         }
         if (h->status == HR_OK) finish(cam, HR_OK, 0);

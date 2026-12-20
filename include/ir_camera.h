@@ -20,6 +20,7 @@ typedef struct {
     uint8_t grid[50];
     uint64_t started_ms, mode_ms, next_probe_ms, last_frame;
     Result last_error;
+    uint8_t exposure_idx, adjustments, bad_streak;
     bool initialized, running, selected, processor_started;
 } IrCamera;
 
