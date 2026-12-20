@@ -23,7 +23,8 @@ typedef enum {
     SETUP_FOCUS_SOUND = 11,
     SETUP_FOCUS_HISTORY_VIEW = 12,
     SETUP_FOCUS_HEARTBEAT = 13,
-    SETUP_FOCUS_COUNT = 14,
+    SETUP_FOCUS_HAPTICS = 14,
+    SETUP_FOCUS_COUNT = 15,
 } SetupFocusItem;
 
 typedef enum {
@@ -42,13 +43,18 @@ typedef enum {
     UI_HIT_OPEN_EVENTS,
     UI_HIT_TOGGLE_SOUND,
     UI_HIT_CYCLE_SOUND_VOL,
+    UI_HIT_TOGGLE_HAPTICS,
     UI_HIT_OPEN_HISTORY,
     UI_HIT_EVENTS_RELOAD,
     UI_HIT_EVENTS_RESET,
+    UI_HIT_EVENTS_ADD,
+    UI_HIT_EVENTS_EDIT,
+    UI_HIT_EVENTS_DELETE,
     UI_HIT_SUBVIEW_BACK,
     UI_HIT_HISTORY_CLEAR,
     UI_HIT_TRACKER_PAUSE,
     UI_HIT_TRACKER_SKIP,
+    UI_HIT_TRACKER_UNDO_SKIP,
     UI_HIT_TRACKER_EVENT,
     UI_HIT_TRACKER_MUTE,
     UI_HIT_TRACKER_END,
@@ -107,7 +113,7 @@ typedef struct {
     bool initialized, busy;
     WorkoutScreen screen;
     uint64_t last_ms;
-    UiTransition red, green, blue, tab, events, sound, scroll, progress;
+    UiTransition red, green, blue, tab, events, sound, haptics, scroll, progress;
     UiTransition focus[SETUP_FOCUS_COUNT], preset[4];
     UiPreviewCache preview_cache;
 } UiAnimator;

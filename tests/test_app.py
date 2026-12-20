@@ -35,6 +35,7 @@ class AppIntegrationTests(unittest.TestCase):
             ("source/storage.c", "storage.o", []),
             ("source/sound.c", "sound.o", []),
             ("source/sound_synth.c", "sound_synth.o", []),
+            ("source/haptics.c", "haptics.o", []),
         ]
         objs = []
         for rel, obj_name, extra in sources:
@@ -195,3 +196,26 @@ class AppIntegrationTests(unittest.TestCase):
     def test_volume_levels_scale_pcm_and_play_preview_ticks(self):
         frames = self.run_scenario("volume-preview-and-scaling")
         self.assertEqual(self.cues(frames), "CUES n=3 seq=TTT")
+
+    def test_haptics_trigger_and_minus_undoes_accidental_skip(self):
+        frames = self.run_scenario("haptics-and-undo-skip")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertTrue(any("ph=1/3" in f for f in ui), ui)
+        self.assertIn("ph=0/3", ui[-1])
+        self.assertEqual(self.cues(frames), "CUES n=2 seq=PT")
+
+    def test_swkbd_adds_edits_deletes_events_and_lr_pages_list(self):
+        frames = self.run_scenario("swkbd-edit-and-list-paging")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertIn("scr=1", ui[0])
+        self.assertIn("scr=0", ui[-1])
+
+    def test_touch_hold_repeats_stepper_and_modes_remember_durations(self):
+        frames = self.run_scenario("touch-hold-repeat-and-mode-memory")
+        ui = [f for f in frames if f.startswith("UI ")]
+        # Holding + increments beyond 46, switching to Intervals goes to 30, returning restores >46
+        self.assertTrue(any("mode=1 main=30" in f for f in ui), ui)
+        self.assertIn("mode=0", ui[-1])
+        m = re.search(r"main=(\d+)", ui[-1])
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(int(m.group(1)), 48)

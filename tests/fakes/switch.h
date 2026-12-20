@@ -108,6 +108,22 @@ u64 padGetButtons(const PadState *pad);
 void hidInitializeTouchScreen(void);
 size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count);
 
+typedef struct { u32 id; } HidVibrationDeviceHandle;
+typedef struct { float amp_low, freq_low, amp_high, freq_high; } HidVibrationValue;
+Result hidInitializeVibrationDevices(HidVibrationDeviceHandle *handles, size_t total_handles,
+                                     HidNpadIdType id, u32 style_tag);
+Result hidSendVibrationValue(HidVibrationDeviceHandle handle, const HidVibrationValue *value);
+
+typedef struct { u32 max_len; const char *header; const char *guide; const char *initial; } SwkbdConfig;
+Result swkbdCreate(SwkbdConfig *c, s32 reply_types);
+void swkbdConfigMakePresetDefault(SwkbdConfig *c);
+void swkbdConfigSetHeaderText(SwkbdConfig *c, const char *str);
+void swkbdConfigSetGuideText(SwkbdConfig *c, const char *str);
+void swkbdConfigSetInitialText(SwkbdConfig *c, const char *str);
+void swkbdConfigSetStringLenMax(SwkbdConfig *c, u32 value);
+Result swkbdShow(SwkbdConfig *c, char *outstr, size_t outstr_size);
+void swkbdClose(SwkbdConfig *c);
+
 int appletGetFocusState(void);
 bool appletMainLoop(void);
 Result appletSetAutoSleepDisabled(bool disabled);

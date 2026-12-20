@@ -22,6 +22,7 @@ bool storage_settings_deserialize(WorkoutSettings *s, const uint8_t *buf, size_t
 bool storage_settings_load(WorkoutSettings *s, const StorageIo *io);
 bool storage_settings_save(const WorkoutSettings *s, const StorageIo *io);
 
+size_t storage_event_sanitize(const uint8_t *src, size_t len, char *dst, size_t cap);
 bool storage_events_serialize(const EventList *list, uint8_t *out, size_t cap, size_t *out_size);
 bool storage_events_deserialize(EventList *list, const uint8_t *buf, size_t size);
 bool storage_events_load(EventList *list, const StorageIo *io);

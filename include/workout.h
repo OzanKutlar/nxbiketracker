@@ -13,6 +13,7 @@
 #define WORKOUT_MAX_HISTORY 50
 #define WORKOUT_SEVEN_DAYS_SEC (7ULL * 24ULL * 60ULL * 60ULL)
 #define WORKOUT_CONFIRM_TIMEOUT_MS 4000ULL
+#define WORKOUT_UNDO_SKIP_MS 8000ULL
 #define WORKOUT_DEFAULT_EVENT_COUNT 8
 #define WORKOUT_MIN_HISTORY_SEC 5u
 #define WORKOUT_MAX_SETS 100u
@@ -65,7 +66,9 @@ typedef enum {
 
 typedef struct {
     WorkoutMode mode;
-    uint16_t main_min;         // 1..360 minutes
+    uint16_t main_min;         // 1..360 minutes (active mode duration)
+    uint16_t zone2_main_min;   // remembered Zone 2 duration
+    uint16_t intervals_main_min; // remembered Intervals duration
     uint16_t slow_half_min;    // 1..120 (0.5..60.0 minutes)
     uint16_t fast_half_min;    // 1..120 (0.5..60.0 minutes)
     uint16_t warmup_half_min;  // 0..60 (0.0..30.0 minutes)
@@ -74,6 +77,7 @@ typedef struct {
     uint8_t event_freq;        // EventFreq
     bool sound_enabled;
     uint8_t sound_volume;      // SOUND_VOL_LOW..SOUND_VOL_HIGH
+    bool haptics_enabled;
     PulseProfile profile;
 } WorkoutSettings;
 
@@ -108,8 +112,16 @@ typedef struct {
 } RideHistoryItem;
 
 typedef struct {
+    uint32_t total_rides;
+    uint64_t total_active_sec;
+    uint32_t total_quests;
+    uint32_t total_kcal_tenths;
+} LifetimeStats;
+
+typedef struct {
     uint16_t count;
     RideHistoryItem items[WORKOUT_MAX_HISTORY];
+    LifetimeStats lifetime;
 } RideHistory;
 
 typedef struct {
@@ -143,6 +155,10 @@ typedef struct {
     uint64_t phase_remaining_ms;
     uint64_t total_planned_ms;
     uint64_t total_active_ms;
+    bool can_undo_skip;
+    uint16_t undo_phase_index;
+    uint64_t undo_phase_remaining_ms;
+    uint64_t undo_skip_until_ms;
     RidePulse pulse;
     bool session_events_enabled;
     uint8_t session_event_freq;
@@ -163,6 +179,7 @@ typedef struct {
 
 void workout_settings_defaults(WorkoutSettings *s);
 void workout_settings_clamp(WorkoutSettings *s);
+void workout_set_mode(WorkoutSettings *s, WorkoutMode mode);
 void workout_events_defaults(EventList *list);
 void workout_init(WorkoutState *w, uint32_t rng_seed);
 
@@ -182,6 +199,7 @@ bool workout_build_schedule(const WorkoutSettings *s, WorkoutPhase *phases, uint
 void workout_parse_quest_duration(const char *text, uint32_t *out_secs, bool *out_detected);
 
 const WorkoutPhase *workout_current_phase(const WorkoutState *w);
+uint64_t workout_remaining_ms(const WorkoutState *w);
 bool workout_is_main_phase(PhaseType type);
 bool workout_can_manual_trigger_event(const WorkoutState *w);
 
@@ -189,6 +207,7 @@ bool workout_start(WorkoutState *w, uint64_t now_ms);
 void workout_tick(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
 void workout_toggle_pause(WorkoutState *w, uint64_t now_ms);
 void workout_skip_phase(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
+bool workout_undo_skip(WorkoutState *w, uint64_t now_ms);
 bool workout_request_end(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
 void workout_save_interrupted(WorkoutState *w, uint64_t epoch_sec);
 void workout_open_event(WorkoutState *w, uint64_t now_ms);

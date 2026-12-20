@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include "haptics.h"
 #include "sound.h"
 #include "storage.h"
 #include "ui.h"
@@ -25,6 +26,7 @@ enum {
     FRAME_IDLE_MS = 32,
     REPEAT_DELAY_MS = 320,
     REPEAT_RATE_MS = 70,
+    REPEAT_ACCEL_TICKS = 10,
     TOAST_DURATION_MS = 3000,
     SETTINGS_SAVE_DEBOUNCE_MS = 500,
 };
@@ -150,19 +152,31 @@ static bool adjust_u16_clamped(uint16_t *val, int delta, uint16_t lo, uint16_t h
     return true;
 }
 
-static bool adjust_stepper_row(WorkoutSettings *s, unsigned row, int dir) {
+static bool adjust_stepper_row(WorkoutSettings *s, unsigned row, int delta) {
+    bool ok = false;
     switch (row) {
-    case 0: return adjust_u16_clamped(&s->main_min, dir, 1, 360);
+    case 0:
+        ok = adjust_u16_clamped(&s->main_min, delta, 1, 360);
+        if (ok) {
+            if (s->mode == WORKOUT_MODE_ZONE2) s->zone2_main_min = s->main_min;
+            else s->intervals_main_min = s->main_min;
+        }
+        return ok;
     case 1:
         if (s->mode != WORKOUT_MODE_INTERVALS) return false;
-        return adjust_u16_clamped(&s->slow_half_min, dir, 1, 120);
+        return adjust_u16_clamped(&s->slow_half_min, delta, 1, 120);
     case 2:
         if (s->mode != WORKOUT_MODE_INTERVALS) return false;
-        return adjust_u16_clamped(&s->fast_half_min, dir, 1, 120);
-    case 3: return adjust_u16_clamped(&s->warmup_half_min, dir, 0, 60);
-    case 4: return adjust_u16_clamped(&s->cooldown_half_min, dir, 0, 60);
+        return adjust_u16_clamped(&s->fast_half_min, delta, 1, 120);
+    case 3: return adjust_u16_clamped(&s->warmup_half_min, delta, 0, 60);
+    case 4: return adjust_u16_clamped(&s->cooldown_half_min, delta, 0, 60);
     default: return false;
     }
+}
+
+static int stepper_accel_delta(unsigned row, int dir, unsigned ticks) {
+    if (ticks < REPEAT_ACCEL_TICKS) return dir;
+    return dir * (row == 0u ? 5 : 2);
 }
 
 static bool cycle_preset(WorkoutSettings *s, int dir) {
@@ -191,6 +205,7 @@ static void drain_cues(WorkoutState *w, uint64_t now_ms) {
         WorkoutCue cue = workout_take_cue(w);
         if (cue == WORKOUT_CUE_NONE) break;
         if (w->settings.sound_enabled) sound_play(cue, now_ms);
+        if (w->settings.haptics_enabled) haptics_play(cue, now_ms);
     }
 }
 
@@ -290,6 +305,48 @@ static void step_sound_level(WorkoutSettings *s, int dir) {
 
 static void pulse_sound(const WorkoutState *w, WorkoutCue cue, uint64_t now) {
     if (w->settings.sound_enabled) sound_play(cue, now);
+    if (w->settings.haptics_enabled) haptics_play(cue, now);
+}
+
+static bool prompt_event_keyboard(const char *header, const char *initial, char *out, size_t cap) {
+    if (!out || cap < 2) return false;
+    SwkbdConfig kbd;
+    if (R_FAILED(swkbdCreate(&kbd, 0))) return false;
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetHeaderText(&kbd, header ? header : "Side-Quest");
+    swkbdConfigSetGuideText(&kbd, "e.g. Forearm Plank - 45 sec");
+    if (initial && initial[0]) swkbdConfigSetInitialText(&kbd, initial);
+    swkbdConfigSetStringLenMax(&kbd, WORKOUT_EVENT_TEXT_MAX - 1);
+    char raw[WORKOUT_EVENT_TEXT_MAX];
+    memset(raw, 0, sizeof(raw));
+    Result rc = swkbdShow(&kbd, raw, sizeof(raw));
+    swkbdClose(&kbd);
+    if (R_FAILED(rc)) return false;
+    return storage_event_sanitize((const uint8_t *)raw, strlen(raw), out, cap) > 0;
+}
+
+static bool scroll_list_by(const AppActions *a, int delta) {
+    const WorkoutState *w = a->w;
+    unsigned *scroll = NULL;
+    unsigned count = 0, visible = UI_LIST_ROWS;
+    if (w->screen == SCREEN_EVENTS) {
+        scroll = a->events_scroll;
+        count = w->event_pool.count;
+    } else if (w->screen == SCREEN_HISTORY) {
+        scroll = a->history_scroll;
+        count = w->history.count;
+    } else if (w->screen == SCREEN_SUMMARY) {
+        scroll = a->summary_scroll;
+        count = w->completed_event_count;
+        visible = UI_SUMMARY_ROWS;
+    } else return false;
+    unsigned max_scroll = count > visible ? count - visible : 0u;
+    int next = (int)(*scroll) + delta;
+    if (next < 0) next = 0;
+    if ((unsigned)next > max_scroll) next = (int)max_scroll;
+    if ((unsigned)next == *scroll) return false;
+    *scroll = (unsigned)next;
+    return true;
 }
 
 static void pulse_feedback(const AppActions *a, uint64_t now) {
@@ -337,17 +394,19 @@ static void start_ride_action(const AppActions *a, uint64_t now_ms) {
     }
 }
 
-static bool handle_setup_adjust(const AppActions *a, int dir, uint64_t now_ms) {
+static bool handle_setup_adjust(const AppActions *a, int delta, uint64_t now_ms) {
     WorkoutSettings *s = &a->w->settings;
     unsigned f = *a->setup_focus;
     bool changed = false;
+    int dir = delta >= 0 ? 1 : -1;
     if (f == SETUP_FOCUS_MODE) {
-        s->mode = (s->mode == WORKOUT_MODE_ZONE2) ? WORKOUT_MODE_INTERVALS : WORKOUT_MODE_ZONE2;
+        workout_set_mode(s, s->mode == WORKOUT_MODE_ZONE2 ? WORKOUT_MODE_INTERVALS : WORKOUT_MODE_ZONE2);
         changed = true;
     } else if (f == SETUP_FOCUS_PRESETS) {
         changed = cycle_preset(s, dir);
+        if (changed) workout_settings_clamp(s);
     } else if (f >= SETUP_FOCUS_MAIN_MIN && f <= SETUP_FOCUS_COOLDOWN) {
-        changed = adjust_stepper_row(s, f - SETUP_FOCUS_MAIN_MIN, dir);
+        changed = adjust_stepper_row(s, f - SETUP_FOCUS_MAIN_MIN, delta);
     } else if (f == SETUP_FOCUS_EVENTS_TOGGLE) {
         s->events_enabled = !s->events_enabled;
         changed = true;
@@ -357,6 +416,10 @@ static bool handle_setup_adjust(const AppActions *a, int dir, uint64_t now_ms) {
     } else if (f == SETUP_FOCUS_SOUND) {
         step_sound_level(s, dir);
         if (s->sound_enabled) sound_play(WORKOUT_CUE_SOFT_TICK, now_ms);
+        changed = true;
+    } else if (f == SETUP_FOCUS_HAPTICS) {
+        s->haptics_enabled = !s->haptics_enabled;
+        if (s->haptics_enabled) haptics_play(WORKOUT_CUE_SOFT_TICK, now_ms);
         changed = true;
     }
     if (changed) mark_settings_dirty(a, now_ms);
@@ -368,19 +431,19 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
     WorkoutSettings *s = &w->settings;
     switch (hit) {
     case UI_HIT_MODE_ZONE2:
-        s->mode = WORKOUT_MODE_ZONE2;
+        workout_set_mode(s, WORKOUT_MODE_ZONE2);
         *a->setup_focus = SETUP_FOCUS_MODE;
         mark_settings_dirty(a, now_ms);
         return true;
     case UI_HIT_MODE_INTERVALS:
-        s->mode = WORKOUT_MODE_INTERVALS;
+        workout_set_mode(s, WORKOUT_MODE_INTERVALS);
         *a->setup_focus = SETUP_FOCUS_MODE;
         mark_settings_dirty(a, now_ms);
         return true;
-    case UI_HIT_PRESET_30: s->main_min = 30; *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
-    case UI_HIT_PRESET_45: s->main_min = 45; *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
-    case UI_HIT_PRESET_60: s->main_min = 60; *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
-    case UI_HIT_PRESET_90: s->main_min = 90; *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
+    case UI_HIT_PRESET_30: s->main_min = 30; workout_settings_clamp(s); *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
+    case UI_HIT_PRESET_45: s->main_min = 45; workout_settings_clamp(s); *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
+    case UI_HIT_PRESET_60: s->main_min = 60; workout_settings_clamp(s); *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
+    case UI_HIT_PRESET_90: s->main_min = 90; workout_settings_clamp(s); *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
     case UI_HIT_STEP_MINUS:
         if (adjust_stepper_row(s, arg, -1)) {
             *a->setup_focus = SETUP_FOCUS_MAIN_MIN + arg;
@@ -428,6 +491,12 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
         *a->setup_focus = SETUP_FOCUS_SOUND;
         mark_settings_dirty(a, now_ms);
         return true;
+    case UI_HIT_TOGGLE_HAPTICS:
+        s->haptics_enabled = !s->haptics_enabled;
+        if (s->haptics_enabled) haptics_play(WORKOUT_CUE_SOFT_TICK, now_ms);
+        *a->setup_focus = SETUP_FOCUS_HAPTICS;
+        mark_settings_dirty(a, now_ms);
+        return true;
     case UI_HIT_HEARTBEAT:
         open_heartbeat(a);
         return true;
@@ -466,6 +535,46 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
         if (save_events(a, now_ms))
             set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, "Reset to 8 default events");
         return true;
+    case UI_HIT_EVENTS_ADD: {
+        if (w->event_pool.count >= WORKOUT_MAX_EVENTS) {
+            set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, "Event list full (max 32)");
+            return true;
+        }
+        char text[WORKOUT_EVENT_TEXT_MAX];
+        if (prompt_event_keyboard("Add Side-Quest", "", text, sizeof(text))) {
+            snprintf(w->event_pool.items[w->event_pool.count], sizeof(w->event_pool.items[0]), "%s", text);
+            w->event_pool.count++;
+            if (w->event_pool.count > UI_LIST_ROWS)
+                *a->events_scroll = (unsigned)(w->event_pool.count - UI_LIST_ROWS);
+            if (save_events(a, now_ms))
+                set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, "Added side-quest");
+            return true;
+        }
+        return false;
+    }
+    case UI_HIT_EVENTS_EDIT: {
+        if (arg >= w->event_pool.count) return false;
+        char text[WORKOUT_EVENT_TEXT_MAX];
+        if (prompt_event_keyboard("Edit Side-Quest", w->event_pool.items[arg], text, sizeof(text))) {
+            snprintf(w->event_pool.items[arg], sizeof(w->event_pool.items[0]), "%s", text);
+            if (save_events(a, now_ms))
+                set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, "Updated side-quest");
+            return true;
+        }
+        return false;
+    }
+    case UI_HIT_EVENTS_DELETE: {
+        if (w->event_pool.count <= 1u || arg >= w->event_pool.count) return false;
+        for (unsigned i = arg + 1u; i < w->event_pool.count; i++) {
+            memcpy(w->event_pool.items[i - 1u], w->event_pool.items[i], sizeof(w->event_pool.items[0]));
+        }
+        w->event_pool.count--;
+        if (*a->events_scroll > 0u && *a->events_scroll + UI_LIST_ROWS > w->event_pool.count)
+            *a->events_scroll = w->event_pool.count > UI_LIST_ROWS ? (unsigned)(w->event_pool.count - UI_LIST_ROWS) : 0u;
+        if (save_events(a, now_ms))
+            set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, "Deleted side-quest");
+        return true;
+    }
     case UI_HIT_SUBVIEW_BACK:
         if (w->screen == SCREEN_HEARTBEAT) {
             clear_camera(a->camera);
@@ -480,9 +589,23 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
     case UI_HIT_TRACKER_PAUSE:
         workout_toggle_pause(w, now_ms);
         return true;
-    case UI_HIT_TRACKER_SKIP:
+    case UI_HIT_TRACKER_SKIP: {
+        const WorkoutPhase *prev = workout_current_phase(w);
+        const char *label = prev ? workout_phase_label(prev->type) : "phase";
         workout_skip_phase(w, now_ms, epoch_sec);
+        if (w->can_undo_skip) {
+            char msg[96];
+            snprintf(msg, sizeof(msg), "Skipped %s - press - to undo", label);
+            set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, msg);
+        }
         return true;
+    }
+    case UI_HIT_TRACKER_UNDO_SKIP:
+        if (workout_undo_skip(w, now_ms)) {
+            set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, "Restored skipped phase");
+            return true;
+        }
+        return false;
     case UI_HIT_TRACKER_EVENT:
         if (workout_can_manual_trigger_event(w)) {
             workout_open_event(w, now_ms);
@@ -533,7 +656,8 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
 }
 
 static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uint64_t epoch_sec,
-                             int *repeat_dir, uint64_t *repeat_at_ms) {
+                             int *repeat_dir, uint64_t *repeat_at_ms, unsigned *repeat_count,
+                             int *scroll_repeat_dir, uint64_t *scroll_repeat_at_ms) {
     WorkoutState *w = a->w;
     if (down == 0) return false;
     if (*a->screen_off) {
@@ -551,9 +675,10 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
             return true;
         }
         if (down & (HidNpadButton_L | HidNpadButton_R)) {
-            w->settings.mode = (w->settings.mode == WORKOUT_MODE_ZONE2)
-                                   ? WORKOUT_MODE_INTERVALS
-                                   : WORKOUT_MODE_ZONE2;
+            workout_set_mode(&w->settings,
+                             w->settings.mode == WORKOUT_MODE_ZONE2
+                                 ? WORKOUT_MODE_INTERVALS
+                                 : WORKOUT_MODE_ZONE2);
             if (!setup_focus_enabled(w, *a->setup_focus)) *a->setup_focus = SETUP_FOCUS_MODE;
             mark_settings_dirty(a, now_ms);
             return true;
@@ -567,6 +692,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
             bool ch = handle_setup_adjust(a, dir, now_ms);
             if (*a->setup_focus >= SETUP_FOCUS_MAIN_MIN && *a->setup_focus <= SETUP_FOCUS_COOLDOWN) {
                 *repeat_dir = dir;
+                *repeat_count = 0;
                 *repeat_at_ms = now_ms + REPEAT_DELAY_MS;
             }
             return ch;
@@ -615,6 +741,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
             adjust_profile(a, row, dir);
             if (row >= PROFILE_AGE) {
                 *repeat_dir = dir;
+                *repeat_count = 0;
                 *repeat_at_ms = now_ms + REPEAT_DELAY_MS;
             }
             return true;
@@ -624,13 +751,18 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
 
     if (w->screen == SCREEN_EVENTS) {
         if (down & HidNpadButton_B) { w->screen = SCREEN_SETUP; return true; }
+        if (down & HidNpadButton_A) return handle_touch_hit(a, UI_HIT_EVENTS_ADD, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_ZR) return handle_touch_hit(a, UI_HIT_EVENTS_EDIT, *a->events_scroll, now_ms, epoch_sec);
+        if (down & HidNpadButton_Minus) return handle_touch_hit(a, UI_HIT_EVENTS_DELETE, *a->events_scroll, now_ms, epoch_sec);
         if (down & HidNpadButton_Y) return handle_touch_hit(a, UI_HIT_EVENTS_RELOAD, 0, now_ms, epoch_sec);
         if (down & HidNpadButton_X) return handle_touch_hit(a, UI_HIT_EVENTS_RESET, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_AnyUp) {
-            if (*a->events_scroll > 0) { (*a->events_scroll)--; return true; }
-        }
-        if (down & HidNpadButton_AnyDown) {
-            if (*a->events_scroll + UI_LIST_ROWS < w->event_pool.count) { (*a->events_scroll)++; return true; }
+        if (down & HidNpadButton_L) return scroll_list_by(a, -(int)UI_LIST_ROWS);
+        if (down & HidNpadButton_R) return scroll_list_by(a, (int)UI_LIST_ROWS);
+        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
+            int dir = (down & HidNpadButton_AnyDown) ? 1 : -1;
+            *scroll_repeat_dir = dir;
+            *scroll_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+            return scroll_list_by(a, dir);
         }
         return false;
     }
@@ -642,11 +774,13 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
             return true;
         }
         if (down & HidNpadButton_Y) return handle_touch_hit(a, UI_HIT_HISTORY_CLEAR, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_AnyUp) {
-            if (*a->history_scroll > 0) { (*a->history_scroll)--; return true; }
-        }
-        if (down & HidNpadButton_AnyDown) {
-            if (*a->history_scroll + UI_LIST_ROWS < w->history.count) { (*a->history_scroll)++; return true; }
+        if (down & HidNpadButton_L) return scroll_list_by(a, -(int)UI_LIST_ROWS);
+        if (down & HidNpadButton_R) return scroll_list_by(a, (int)UI_LIST_ROWS);
+        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
+            int dir = (down & HidNpadButton_AnyDown) ? 1 : -1;
+            *scroll_repeat_dir = dir;
+            *scroll_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+            return scroll_list_by(a, dir);
         }
         return false;
     }
@@ -664,7 +798,8 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
         }
         if (down & HidNpadButton_ZL) return handle_touch_hit(a, UI_HIT_RIDE_PULSE, 0, now_ms, epoch_sec);
         if (down & HidNpadButton_A) { workout_toggle_pause(w, now_ms); return true; }
-        if (down & HidNpadButton_R) { workout_skip_phase(w, now_ms, epoch_sec); return true; }
+        if (down & HidNpadButton_R) return handle_touch_hit(a, UI_HIT_TRACKER_SKIP, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_Minus) return handle_touch_hit(a, UI_HIT_TRACKER_UNDO_SKIP, 0, now_ms, epoch_sec);
         if (down & HidNpadButton_Y) {
             if (workout_can_manual_trigger_event(w)) { workout_open_event(w, now_ms); return true; }
             return false;
@@ -691,11 +826,13 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
             workout_return_to_setup(w);
             return true;
         }
-        if (down & HidNpadButton_AnyUp) {
-            if (*a->summary_scroll > 0) { (*a->summary_scroll)--; return true; }
-        }
-        if (down & HidNpadButton_AnyDown) {
-            if (*a->summary_scroll + UI_SUMMARY_ROWS < w->completed_event_count) { (*a->summary_scroll)++; return true; }
+        if (down & HidNpadButton_L) return scroll_list_by(a, -(int)UI_SUMMARY_ROWS);
+        if (down & HidNpadButton_R) return scroll_list_by(a, (int)UI_SUMMARY_ROWS);
+        if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
+            int dir = (down & HidNpadButton_AnyDown) ? 1 : -1;
+            *scroll_repeat_dir = dir;
+            *scroll_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+            return scroll_list_by(a, dir);
         }
     }
     return false;
@@ -743,6 +880,7 @@ int main(void) {
     screen.lbl_ready = R_SUCCEEDED(lblInitialize());
     bool psm_ready = R_SUCCEEDED(psmInitialize());
     bool sound_ready = sound_init();
+    bool haptics_ready = haptics_init();
 
     uint32_t seed = 0;
     randomGet(&seed, sizeof(seed));
@@ -769,6 +907,13 @@ int main(void) {
     ListDrag drag = {0};
     int repeat_dir = 0;
     uint64_t repeat_at_ms = 0;
+    unsigned repeat_count = 0;
+    int scroll_repeat_dir = 0;
+    uint64_t scroll_repeat_at_ms = 0;
+    UiHit touch_hold_hit = UI_HIT_NONE;
+    unsigned touch_hold_arg = 0;
+    uint64_t touch_repeat_at_ms = 0;
+    unsigned touch_repeat_count = 0;
     uint64_t next_battery_poll = 0;
     bool has_battery = false, charging = false;
     uint8_t battery_pct = 0;
@@ -850,9 +995,11 @@ int main(void) {
             }
         }
 
-        (void)handle_pad_input(&actions, down, now_ms, epoch_sec, &repeat_dir, &repeat_at_ms);
+        (void)handle_pad_input(&actions, down, now_ms, epoch_sec,
+                               &repeat_dir, &repeat_at_ms, &repeat_count,
+                               &scroll_repeat_dir, &scroll_repeat_at_ms);
 
-        // Repeat only numerical controls. Avoid changing a toggle on a held press.
+        // Repeat only numerical controls with acceleration after holding >1s.
         if (repeat_dir != 0) {
             bool profile = workout.screen == SCREEN_HEARTBEAT && profile_focus >= PROFILE_AGE;
             bool setup = workout.screen == SCREEN_SETUP && setup_focus >= SETUP_FOCUS_MAIN_MIN &&
@@ -862,30 +1009,63 @@ int main(void) {
                          (repeat_dir < 0 && (held & HidNpadButton_AnyLeft));
             if (!still) {
                 repeat_dir = 0;
+                repeat_count = 0;
             } else if (now_ms >= repeat_at_ms) {
-                if (profile) adjust_profile(&actions, profile_focus, repeat_dir);
-                else (void)handle_setup_adjust(&actions, repeat_dir, now_ms);
+                repeat_count++;
+                if (profile) {
+                    int step = repeat_dir * (repeat_count >= REPEAT_ACCEL_TICKS ? 5 : 1);
+                    adjust_profile(&actions, profile_focus, step);
+                } else {
+                    int step = stepper_accel_delta(setup_focus - SETUP_FOCUS_MAIN_MIN, repeat_dir, repeat_count);
+                    (void)handle_setup_adjust(&actions, step, now_ms);
+                }
                 repeat_at_ms = now_ms + REPEAT_RATE_MS;
             }
         }
 
-        // Touch input (tap-on-press for crisp responsiveness)
+        // Repeat list scrolling while holding Up/Down.
+        if (scroll_repeat_dir != 0) {
+            bool in_list = workout.screen == SCREEN_EVENTS || workout.screen == SCREEN_HISTORY ||
+                           workout.screen == SCREEN_SUMMARY;
+            u64 held = (focused && !screen_off && in_list) ? padGetButtons(&pad) : 0;
+            bool still = (scroll_repeat_dir > 0 && (held & HidNpadButton_AnyDown)) ||
+                         (scroll_repeat_dir < 0 && (held & HidNpadButton_AnyUp));
+            if (!still) {
+                scroll_repeat_dir = 0;
+            } else if (now_ms >= scroll_repeat_at_ms) {
+                (void)scroll_list_by(&actions, scroll_repeat_dir);
+                scroll_repeat_at_ms = now_ms + REPEAT_RATE_MS;
+            }
+        }
+
+        // Touch input (tap-on-press, swipe scrolling, and stepper hold-to-repeat)
         if (focused) {
             HidTouchScreenState tst = {0};
             bool has_touch = (hidGetTouchScreenStates(&tst, 1) > 0 && tst.count > 0);
             if (has_touch && !touch_down) {
                 touch_down = true;
+                touch_hold_hit = UI_HIT_NONE;
                 drag.stride = 0;
                 if (screen_off) {
                     screen_off = false;
                 } else {
                     int tx = tst.touches[0].x < (u32)UI_WIDTH ? (int)tst.touches[0].x : UI_WIDTH - 1;
                     int ty = tst.touches[0].y < (u32)UI_HEIGHT ? (int)tst.touches[0].y : UI_HEIGHT - 1;
-                    UiViewModel hit_vm = {.workout = &workout, .camera = &camera, .setup_focus = setup_focus};
+                    UiViewModel hit_vm = {.workout = &workout, .camera = &camera,
+                                          .setup_focus = setup_focus, .events_scroll = events_scroll};
                     unsigned arg = 0;
                     UiHit hit = ui_hit_test(&hit_vm, tx, ty, &arg);
                     if (hit != UI_HIT_NONE) {
                         (void)handle_touch_hit(&actions, hit, arg, now_ms, epoch_sec);
+                        bool repeatable = hit == UI_HIT_STEP_MINUS || hit == UI_HIT_STEP_PLUS ||
+                                          ((hit == UI_HIT_PROFILE_MINUS || hit == UI_HIT_PROFILE_PLUS) &&
+                                           arg >= PROFILE_AGE);
+                        if (repeatable) {
+                            touch_hold_hit = hit;
+                            touch_hold_arg = arg;
+                            touch_repeat_count = 0;
+                            touch_repeat_at_ms = now_ms + REPEAT_DELAY_MS;
+                        }
                     } else {
                         drag.screen = workout.screen;
                         drag.first = workout.screen == SCREEN_EVENTS ? events_scroll :
@@ -895,12 +1075,38 @@ int main(void) {
                     }
                 }
             } else if (has_touch && !screen_off && tst.touches[0].y < UI_HEIGHT) {
-                drag_list(&drag, &actions, (int)tst.touches[0].y);
+                if (touch_hold_hit != UI_HIT_NONE) {
+                    int tx = tst.touches[0].x < (u32)UI_WIDTH ? (int)tst.touches[0].x : UI_WIDTH - 1;
+                    int ty = (int)tst.touches[0].y;
+                    UiViewModel hit_vm = {.workout = &workout, .camera = &camera,
+                                          .setup_focus = setup_focus, .events_scroll = events_scroll};
+                    unsigned cur_arg = 0;
+                    UiHit cur_hit = ui_hit_test(&hit_vm, tx, ty, &cur_arg);
+                    if (cur_hit != touch_hold_hit || cur_arg != touch_hold_arg) {
+                        touch_hold_hit = UI_HIT_NONE;
+                    } else if (now_ms >= touch_repeat_at_ms) {
+                        touch_repeat_count++;
+                        int dir = (touch_hold_hit == UI_HIT_STEP_PLUS || touch_hold_hit == UI_HIT_PROFILE_PLUS) ? 1 : -1;
+                        if (touch_hold_hit == UI_HIT_STEP_MINUS || touch_hold_hit == UI_HIT_STEP_PLUS) {
+                            int delta = stepper_accel_delta(touch_hold_arg, dir, touch_repeat_count);
+                            if (adjust_stepper_row(&workout.settings, touch_hold_arg, delta))
+                                mark_settings_dirty(&actions, now_ms);
+                        } else {
+                            int delta = dir * (touch_repeat_count >= REPEAT_ACCEL_TICKS ? 5 : 1);
+                            adjust_profile(&actions, touch_hold_arg, delta);
+                        }
+                        touch_repeat_at_ms = now_ms + REPEAT_RATE_MS;
+                    }
+                } else {
+                    drag_list(&drag, &actions, (int)tst.touches[0].y);
+                }
             } else if (!has_touch) {
                 touch_down = false;
+                touch_hold_hit = UI_HIT_NONE;
             }
         } else {
             touch_down = false;
+            touch_hold_hit = UI_HIT_NONE;
         }
 
         workout_tick(&workout, now_ms, epoch_sec);
@@ -916,7 +1122,8 @@ int main(void) {
         }
         drain_cues(&workout, now_ms);
         sound_tick(now_ms);
-        if (settings_dirty && now_ms >= settings_save_at_ms && repeat_dir == 0 &&
+        haptics_tick(now_ms);
+        if (settings_dirty && now_ms >= settings_save_at_ms && repeat_dir == 0 && touch_hold_hit == UI_HIT_NONE &&
                 !camera.running && workout.screen != SCREEN_HEARTBEAT) {
             flush_settings(&actions, now_ms);
         }
@@ -1003,6 +1210,7 @@ int main(void) {
     persist_profile(&actions, milliseconds());
     flush_settings(&actions, milliseconds());
     if (auto_sleep_disabled) (void)appletSetAutoSleepDisabled(false);
+    if (haptics_ready) haptics_exit();
     if (sound_ready) sound_exit();
     if (psm_ready) psmExit();
     if (screen.lbl_ready) lblExit();

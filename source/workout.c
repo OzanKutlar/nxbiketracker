@@ -44,6 +44,8 @@ void workout_settings_defaults(WorkoutSettings *s) {
     if (!s) return;
     s->mode = WORKOUT_MODE_ZONE2;
     s->main_min = 45;
+    s->zone2_main_min = 45;
+    s->intervals_main_min = 30;
     s->slow_half_min = 4;      // 2.0m
     s->fast_half_min = 6;      // 3.0m
     s->warmup_half_min = 10;   // 5.0m
@@ -52,6 +54,7 @@ void workout_settings_defaults(WorkoutSettings *s) {
     s->event_freq = EVENT_FREQ_BALANCED;
     s->sound_enabled = true;
     s->sound_volume = SOUND_VOL_HIGH;
+    s->haptics_enabled = true;
     s->profile = (PulseProfile){0};
 }
 
@@ -59,6 +62,12 @@ void workout_settings_clamp(WorkoutSettings *s) {
     if (!s) return;
     s->mode = (s->mode == WORKOUT_MODE_INTERVALS) ? WORKOUT_MODE_INTERVALS : WORKOUT_MODE_ZONE2;
     s->main_min = clamp_u16(s->main_min, 1, 360);
+    if (s->zone2_main_min == 0u) s->zone2_main_min = (s->mode == WORKOUT_MODE_ZONE2) ? s->main_min : 45u;
+    if (s->intervals_main_min == 0u) s->intervals_main_min = (s->mode == WORKOUT_MODE_INTERVALS) ? s->main_min : 30u;
+    s->zone2_main_min = clamp_u16(s->zone2_main_min, 1, 360);
+    s->intervals_main_min = clamp_u16(s->intervals_main_min, 1, 360);
+    if (s->mode == WORKOUT_MODE_ZONE2) s->zone2_main_min = s->main_min;
+    else s->intervals_main_min = s->main_min;
     s->slow_half_min = clamp_u16(s->slow_half_min, 1, 120);
     s->fast_half_min = clamp_u16(s->fast_half_min, 1, 120);
     s->warmup_half_min = clamp_u16(s->warmup_half_min, 0, 60);
@@ -69,6 +78,18 @@ void workout_settings_clamp(WorkoutSettings *s) {
     if ((unsigned)p->formula > FORMULA_MALE) p->formula = FORMULA_UNSET;
     if (p->age < PROFILE_MIN_AGE || p->age > PROFILE_MAX_AGE) p->age = 0;
     if (p->kg < PROFILE_MIN_KG || p->kg > PROFILE_MAX_KG) p->kg = 0;
+}
+
+void workout_set_mode(WorkoutSettings *s, WorkoutMode mode) {
+    if (!s) return;
+    workout_settings_clamp(s);
+    WorkoutMode target = (mode == WORKOUT_MODE_INTERVALS) ? WORKOUT_MODE_INTERVALS : WORKOUT_MODE_ZONE2;
+    if (s->mode == WORKOUT_MODE_ZONE2) s->zone2_main_min = s->main_min;
+    else s->intervals_main_min = s->main_min;
+    if (target == s->mode) return;
+    s->mode = target;
+    s->main_min = (target == WORKOUT_MODE_INTERVALS) ? s->intervals_main_min : s->zone2_main_min;
+    workout_settings_clamp(s);
 }
 
 void workout_events_defaults(EventList *list) {
@@ -460,6 +481,15 @@ const WorkoutPhase *workout_current_phase(const WorkoutState *w) {
     return &w->phases[w->phase_index];
 }
 
+uint64_t workout_remaining_ms(const WorkoutState *w) {
+    if (!w || !w->is_running || w->phase_index >= w->phase_count) return 0ULL;
+    uint64_t ms = w->phase_remaining_ms;
+    for (uint16_t i = (uint16_t)(w->phase_index + 1u); i < w->phase_count; i++) {
+        ms += w->phases[i].duration_ms;
+    }
+    return ms;
+}
+
 bool workout_is_main_phase(PhaseType type) {
     return type == PHASE_ZONE2 || type == PHASE_SLOW || type == PHASE_FAST;
 }
@@ -540,15 +570,22 @@ static void record_ride_in_history(WorkoutState *w, bool completed_naturally, ui
     if (h->count > 0u) {
         memmove(&h->items[1], &h->items[0], (size_t)h->count * sizeof(h->items[0]));
     }
+    PulseSummary ps = pulse_summary(&w->pulse);
     h->items[0] = (RideHistoryItem){
         .timestamp_sec = epoch_sec,
         .mode = w->settings.mode,
         .active_sec = active_sec,
         .completed_naturally = completed_naturally,
         .quests_completed = w->completed_event_count,
-        .pulse = pulse_summary(&w->pulse),
+        .pulse = ps,
     };
     h->count++;
+    if (h->lifetime.total_rides < UINT32_MAX) h->lifetime.total_rides++;
+    h->lifetime.total_active_sec += active_sec;
+    if (h->lifetime.total_quests <= UINT32_MAX - w->completed_event_count)
+        h->lifetime.total_quests += w->completed_event_count;
+    if (h->lifetime.total_kcal_tenths <= UINT32_MAX - ps.kcal_tenths)
+        h->lifetime.total_kcal_tenths += ps.kcal_tenths;
     w->history_dirty = true;
 }
 
@@ -559,6 +596,7 @@ static void finish_workout(WorkoutState *w, bool completed_naturally, uint64_t e
     w->quest_timer.is_running = false;
     w->end_confirm_pending = false;
     w->end_confirm_until_ms = 0;
+    w->can_undo_skip = false;
     w->completed_naturally = completed_naturally;
     w->screen = SCREEN_SUMMARY;
     w->woke_screen_req = true;
@@ -595,6 +633,8 @@ bool workout_start(WorkoutState *w, uint64_t now_ms) {
     w->completed_naturally = false;
     w->end_confirm_pending = false;
     w->end_confirm_until_ms = 0;
+    w->can_undo_skip = false;
+    w->undo_skip_until_ms = 0;
     w->session_events_enabled = w->settings.events_enabled;
     w->session_event_freq = w->settings.event_freq;
     w->event_deck_len = 0;
@@ -722,6 +762,7 @@ static void advance_timer(WorkoutState *w, uint64_t delta_ms, uint64_t now_ms, u
         if (w->phase_remaining_ms == 0ULL) {
             w->phase_index++;
             w->last_ding_second = -1;
+            w->can_undo_skip = false;
             if (w->phase_index >= w->phase_count) {
                 finish_workout(w, true, epoch_sec);
                 return;
@@ -756,6 +797,10 @@ void workout_tick(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
         w->clear_history_pending = false;
         w->clear_history_until_ms = 0;
     }
+    if (w->can_undo_skip && (!w->is_running || now_ms >= w->undo_skip_until_ms)) {
+        w->can_undo_skip = false;
+        w->undo_skip_until_ms = 0;
+    }
     if (!w->is_running) return;
     if (w->is_event_active) {
         w->last_tick_ms = now_ms;
@@ -780,15 +825,37 @@ void workout_toggle_pause(WorkoutState *w, uint64_t now_ms) {
 
 void workout_skip_phase(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
     if (!w || !w->is_running || w->is_event_active) return;
+    uint16_t prev_idx = w->phase_index;
+    uint64_t prev_rem = w->phase_remaining_ms;
     w->phase_index++;
     w->last_ding_second = -1;
     if (w->phase_index >= w->phase_count) {
         finish_workout(w, true, epoch_sec);
         return;
     }
+    w->can_undo_skip = true;
+    w->undo_phase_index = prev_idx;
+    w->undo_phase_remaining_ms = prev_rem;
+    w->undo_skip_until_ms = now_ms + WORKOUT_UNDO_SKIP_MS;
     w->phase_remaining_ms = w->phases[w->phase_index].duration_ms;
     w->last_tick_ms = now_ms;
     queue_cue(w, WORKOUT_CUE_PHASE_CHANGE);
+}
+
+bool workout_undo_skip(WorkoutState *w, uint64_t now_ms) {
+    if (!w || !w->is_running || w->is_event_active || !w->can_undo_skip) return false;
+    if (now_ms >= w->undo_skip_until_ms || w->undo_phase_index >= w->phase_count) {
+        w->can_undo_skip = false;
+        return false;
+    }
+    w->phase_index = w->undo_phase_index;
+    w->phase_remaining_ms = w->undo_phase_remaining_ms;
+    w->last_ding_second = -1;
+    w->can_undo_skip = false;
+    w->undo_skip_until_ms = 0;
+    w->last_tick_ms = now_ms;
+    queue_cue(w, WORKOUT_CUE_SOFT_TICK);
+    return true;
 }
 
 bool workout_request_end(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec) {
@@ -806,13 +873,15 @@ void workout_weekly_stats(const RideHistory *h, uint64_t now_epoch_sec,
                           uint32_t *out_rides, uint32_t *out_minutes) {
     if (out_rides) *out_rides = 0;
     if (out_minutes) *out_minutes = 0;
-    if (!h) return;
-    uint64_t cutoff = (now_epoch_sec > WORKOUT_SEVEN_DAYS_SEC) ? (now_epoch_sec - WORKOUT_SEVEN_DAYS_SEC) : 0ULL;
+    if (!h || now_epoch_sec < WORKOUT_SEVEN_DAYS_SEC) return;
+    uint64_t cutoff = now_epoch_sec - WORKOUT_SEVEN_DAYS_SEC;
+    uint64_t upper = now_epoch_sec + 86400ULL;
     uint32_t rides = 0;
     uint64_t total_sec = 0;
     uint16_t count = h->count > WORKOUT_MAX_HISTORY ? WORKOUT_MAX_HISTORY : h->count;
     for (uint16_t i = 0; i < count; i++) {
-        if (h->items[i].timestamp_sec >= cutoff) {
+        uint64_t ts = h->items[i].timestamp_sec;
+        if (ts >= cutoff && ts <= upper) {
             rides++;
             total_sec += h->items[i].active_sec;
         }
@@ -831,6 +900,7 @@ bool workout_request_clear_history(WorkoutState *w, uint64_t now_ms) {
     w->clear_history_pending = false;
     w->clear_history_until_ms = 0;
     w->history.count = 0;
+    w->history.lifetime = (LifetimeStats){0};
     w->history_dirty = true;
     return true;
 }

@@ -35,14 +35,18 @@ enum {
     SUB_X = 36, SUB_Y = 76, SUB_W = 1208, SUB_H = 572,
     SUB_LIST_Y0 = 142, SUB_ROW_H = 60, SUB_ROW_DY = 68, SUB_VISIBLE = UI_LIST_ROWS,
     SUB_BTN_Y = 576, SUB_BTN_H = 52,
-    SUB_RELOAD_X = 60, SUB_RELOAD_W = 250,
-    SUB_RESET_X = 330, SUB_RESET_W = 270,
+    SUB_RELOAD_X = 60, SUB_RELOAD_W = 210,
+    SUB_RESET_X = 290, SUB_RESET_W = 225,
+    SUB_ADD_X = 535, SUB_ADD_W = 220,
+    EVT_EDIT_X = 1044, EVT_EDIT_W = 82,
+    EVT_DEL_X = 1134, EVT_DEL_W = 72,
     SUB_CLEAR_X = 60, SUB_CLEAR_W = 320,
     SUB_BACK_X = 994, SUB_BACK_W = 220,
 
     // Tracker controls
     TRK_BTN_Y = 508, TRK_BTN_H = 64,
     TRK_SCROFF_X = 32, TRK_SCROFF_Y = 22, TRK_SCROFF_W = 132, TRK_SCROFF_H = 36,
+    TRK_UNDO_X = 176, TRK_UNDO_Y = 22, TRK_UNDO_W = 152, TRK_UNDO_H = 36,
 
     // Side-Quest modal
     Q_CARD_X = 190, Q_CARD_Y = 62, Q_CARD_W = 900, Q_CARD_H = 586,
@@ -373,6 +377,7 @@ static Rgb update_animation(UiAnimator *a, const UiViewModel *vm) {
         transition(a, &a->preset[i], w->settings.main_min == PRESET_MINUTES[i], 170, enter);
     transition(a, &a->events, w->settings.events_enabled, 160, enter);
     transition(a, &a->sound, w->settings.sound_enabled, 160, enter);
+    transition(a, &a->haptics, w->settings.haptics_enabled, 160, enter);
     unsigned focus = w->screen == SCREEN_HEARTBEAT ? vm->profile_focus : vm->setup_focus;
     for (unsigned i = 0; i < SETUP_FOCUS_COUNT; ++i)
         transition(a, &a->focus[i], i == focus, 135, enter);
@@ -425,8 +430,20 @@ static void draw_header(Canvas *c, const UiViewModel *vm) {
     draw_battery(c, 1226, 32, vm);
     ui_font_draw_centered(c, 640, 23, "Zone 2 Bike Timer", 30, UI_FONT_BOLD, COL_WHITE, 255, false);
     if (vm->workout->screen == SCREEN_SETUP)
-        ui_font_draw_centered(c, 640, 60, "Steady aerobic cardio for liver health & happy knees",
+        ui_font_draw_centered(c, 640, 60, "80-90 RPM steady aerobic cardio * slight knee bend at bottom of stroke",
                               16, UI_FONT_REGULAR, COL_MUTED, 255, false);
+}
+
+static void draw_toast_pill(Canvas *c, const char *toast) {
+    if (!toast || !toast[0]) return;
+    int tw = ui_font_measure(toast, 18, UI_FONT_SEMIBOLD, false);
+    int pw = tw + 44;
+    if (pw > c->w - 80) pw = c->w - 80;
+    int px = (c->w - pw) / 2;
+    int py = 614;
+    fill_round_rect(c, px, py, pw, 38, 19, COL_HEADER, 245);
+    stroke_round_rect(c, px, py, pw, 38, 19, 1, COL_SKY, 195);
+    ui_font_draw_centered(c, c->w / 2, py + 10, toast, 18, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
 }
 
 static void draw_footer(Canvas *c, const UiViewModel *vm) {
@@ -435,10 +452,6 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
     fill_rect(c, 0, y, c->w, 1, COL_WHITE, 22);
     const WorkoutState *w = vm->workout;
     int bx = 42;
-    if (vm->status_toast[0]) {
-        ui_font_draw_centered(c, 640, y + 20, vm->status_toast, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
-        return;
-    }
     if (w->screen == SCREEN_SETUP) {
         bx = draw_button_hint(c, bx, y + 15, "A", "Select", COL_GREEN_HI);
         bx = draw_button_hint(c, bx, y + 15, "L/R", "Mode", COL_SKY);
@@ -456,11 +469,11 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         const char *hint = "Up/Down to select  *  Left/Right to change";
         ui_font_draw(c, 704, y + 21, hint, 17, UI_FONT_REGULAR, COL_MUTED, 255, 530, false);
     } else if (w->screen == SCREEN_EVENTS) {
-        bx = draw_button_hint(c, bx, y + 15, "Y", "Reload File", COL_SKY);
-        bx = draw_button_hint(c, bx, y + 15, "X", "Reset Defaults", COL_AMBER);
-        bx = draw_button_hint(c, bx, y + 15, "B", "Back", COL_GREEN_HI);
-        (void)draw_button_hint(c, bx, y + 15, "+", "Exit", COL_MUTED);
-        const char *hint = w->event_pool.count > SUB_VISIBLE ? "Swipe or press Up/Down to scroll" : "";
+        bx = draw_button_hint(c, bx, y + 15, "A", "Add", COL_GREEN_HI);
+        bx = draw_button_hint(c, bx, y + 15, "Y", "Reload", COL_SKY);
+        bx = draw_button_hint(c, bx, y + 15, "X", "Reset", COL_AMBER);
+        bx = draw_button_hint(c, bx, y + 15, "B", "Back", COL_MUTED);
+        const char *hint = w->event_pool.count > SUB_VISIBLE ? "L/R page * ZR edit * - delete" : "ZR edit * - delete";
         int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
         if (hw > 360) hw = 360;
         ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 360, false);
@@ -658,13 +671,12 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, UiAnimator *anim
     group_box(c, x, y, RROW_W, RROW_H);
     disclosure(c, y, s->profile.enabled ? "Heartbeat  *  Check every minute" : "Heartbeat  *  Test & profile",
                focus[SETUP_FOCUS_HEARTBEAT].value);
-
-    fill_round_rect(c, TIP_X, TIP_Y, TIP_W, TIP_H, 6, (Rgb){14,32,48}, 255);
-    fill_round_rect(c, TIP_X, TIP_Y, 4, TIP_H, 2, COL_BLUE, 255);
-    ui_font_draw(c, TIP_X + 14, TIP_Y + 7, "Keep a slight knee bend at the bottom of each stroke.",
-                 16, UI_FONT_REGULAR, (Rgb){220,233,245}, 255, TIP_W - 24, false);
-    ui_font_draw(c, TIP_X + 14, TIP_Y + 30, "Spin at 80-90 RPM with light to moderate resistance.",
-                 16, UI_FONT_REGULAR, (Rgb){220,233,245}, 255, TIP_W - 24, false);
+    y += RROW_DY;
+    group_box(c, x, y, RROW_W, 54);
+    draw_check(c, x + 16, y + 15, anim->haptics.value);
+    ui_font_draw(c, x + 54, y + 18, "HD Rumble (Joy-Con Haptic Cues)", 18,
+                 UI_FONT_SEMIBOLD, COL_WHITE, 255, RROW_W - 62, false);
+    focus_ring(c, x + 6, y + 3, RROW_W - 12, 48, focus[SETUP_FOCUS_HAPTICS].value);
     action(c, START_X, START_Y, START_W, START_H, "START RIDE", COL_GREEN, 23);
     focus_ring(c, START_X, START_Y, START_W, START_H, focus[SETUP_FOCUS_START].value);
 }
@@ -957,7 +969,7 @@ static void draw_events_screen(Canvas *c, const UiViewModel *vm, float offset) {
     const EventList *pool = &vm->workout->event_pool;
     char heading[56];
     snprintf(heading, sizeof(heading), "Customize Events (%u)", (unsigned)pool->count);
-    list_title(c, heading, "Edit sdmc:/switch/nxbiketracker/events.txt and add one event per line");
+    list_title(c, heading, "Add or edit directly on Switch, or edit sdmc:/switch/nxbiketracker/events.txt");
     Canvas rows = list_surface(c, SUB_LIST_Y0, SUB_VISIBLE * SUB_ROW_DY - 8);
     unsigned first = (unsigned)offset;
     for (unsigned i = first; i < pool->count && i <= first + SUB_VISIBLE && rows.fb; ++i) {
@@ -968,17 +980,21 @@ static void draw_events_screen(Canvas *c, const UiViewModel *vm, float offset) {
         snprintf(idx, sizeof(idx), "%02u", i + 1);
         ui_font_draw_centered(&rows, 98, ry + 21, idx, 18, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, true);
         const char *entry = pool->items[i];
-        bool wrap = ui_font_measure(entry, 19, UI_FONT_REGULAR, false) > 1050;
+        bool wrap = ui_font_measure(entry, 19, UI_FONT_REGULAR, false) > 880;
         if (wrap)
-            ui_font_draw_wrapped(&rows, 140, ry + 9, 1050, 2, 23, entry, 17,
+            ui_font_draw_wrapped(&rows, 140, ry + 9, 880, 2, 23, entry, 17,
                                  UI_FONT_REGULAR, COL_WHITE, 255, false);
-        else ui_font_draw(&rows, 140, ry + 20, entry, 19, UI_FONT_REGULAR, COL_WHITE, 255, 0, false);
+        else ui_font_draw(&rows, 140, ry + 20, entry, 19, UI_FONT_REGULAR, COL_WHITE, 255, 880, false);
+        action(&rows, EVT_EDIT_X, ry + 10, EVT_EDIT_W, 40, "Edit", COL_BTN, 16);
+        if (pool->count > 1u)
+            action(&rows, EVT_DEL_X, ry + 10, EVT_DEL_W, 40, "Del", (Rgb){106, 25, 28}, 16);
     }
     if (!pool->count) ui_font_draw_centered(c, 640, 320, "Reload the file or restore the default events.",
                                              20, UI_FONT_REGULAR, COL_MUTED, 255, false);
     scroll_thumb(c, 1228, SUB_LIST_Y0, rows.h, pool->count, SUB_VISIBLE, offset);
     action(c, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H, "Reload File", COL_BTN, 19);
     action(c, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H, "Reset Defaults", COL_BTN, 19);
+    action(c, SUB_ADD_X, SUB_BTN_Y, SUB_ADD_W, SUB_BTN_H, "Add Event", (Rgb){27, 73, 101}, 19);
     action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_GREEN, 19);
 }
 
@@ -1003,9 +1019,17 @@ static void draw_history_screen(Canvas *c, const UiViewModel *vm, float offset) 
     const WorkoutState *w = vm->workout;
     uint32_t rides, minutes;
     workout_weekly_stats(&w->history, vm->now_epoch_sec, &rides, &minutes);
-    char label[100];
-    snprintf(label, sizeof(label), "%u saved  *  %u %s and %u active min in the last 7 days",
-             (unsigned)w->history.count, (unsigned)rides, rides == 1 ? "ride" : "rides", (unsigned)minutes);
+    char label[144];
+    const LifetimeStats *lt = &w->history.lifetime;
+    unsigned all_min = (unsigned)((lt->total_active_sec + 30ULL) / 60ULL);
+    if (lt->total_rides > 0u) {
+        snprintf(label, sizeof(label), "All-time: %u %s (%u min)  *  Last 7d: %u %s, %u min",
+                 (unsigned)lt->total_rides, lt->total_rides == 1 ? "ride" : "rides", all_min,
+                 (unsigned)rides, rides == 1 ? "ride" : "rides", (unsigned)minutes);
+    } else {
+        snprintf(label, sizeof(label), "%u saved  *  %u %s and %u active min in the last 7 days",
+                 (unsigned)w->history.count, (unsigned)rides, rides == 1 ? "ride" : "rides", (unsigned)minutes);
+    }
     list_title(c, "Recent Rides", label);
     if (!w->history.count) {
         ui_font_draw_centered(c, 640, 291, "No completed rides yet", 26, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
@@ -1177,13 +1201,22 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
     stroke_round_rect(c, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H, 18, 1, COL_WHITE, 48);
     ui_font_draw_centered(c, TRK_SCROFF_X + TRK_SCROFF_W / 2, TRK_SCROFF_Y + 10,
                           "Screen Off", 17, UI_FONT_SEMIBOLD, COL_WHITE, 235, false);
+    if (w->can_undo_skip) {
+        fill_round_rect(c, TRK_UNDO_X, TRK_UNDO_Y, TRK_UNDO_W, TRK_UNDO_H, 18, COL_HEADER, 215);
+        stroke_round_rect(c, TRK_UNDO_X, TRK_UNDO_Y, TRK_UNDO_W, TRK_UNDO_H, 18, 1, COL_AMBER, 200);
+        ui_font_draw_centered(c, TRK_UNDO_X + TRK_UNDO_W / 2, TRK_UNDO_Y + 10,
+                              "Undo Skip (-)", 16, UI_FONT_SEMIBOLD, COL_AMBER, 255, false);
+    }
     draw_battery(c, c->w - 32, 30, vm);
     if (w->settings.profile.enabled) draw_ride_pulse(c, vm);
 
-    char text[160];
+    char text[160], rem_str[24];
     ui_font_draw_centered(c, 640, 39, "TOTAL ACTIVE TIME", 19, UI_FONT_SEMIBOLD, COL_WHITE, 210, false);
     workout_format_duration(w->total_active_ms / 1000, true, text, sizeof(text));
     ui_font_draw_centered(c, 640, 70, text, 60, UI_FONT_BOLD, COL_WHITE, 255, true);
+    workout_format_duration((workout_remaining_ms(w) + 999ULL) / 1000ULL, false, rem_str, sizeof(rem_str));
+    snprintf(text, sizeof(text), "Ride left  %s", rem_str);
+    ui_font_draw_centered(c, 640, 134, text, 17, UI_FONT_SEMIBOLD, COL_WHITE, 195, true);
 
     const char *label = phase ? workout_phase_label(phase->type) : "Complete";
     snprintf(text, sizeof(text), "%s%s", label, w->is_paused ? " (Paused)" : "");
@@ -1399,6 +1432,7 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
             return x >= RROW_X + 374 ? UI_HIT_CYCLE_SOUND_VOL : UI_HIT_TOGGLE_SOUND;
         if (in_rect(x, y, RROW_X, RROW_Y0 + 4 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_OPEN_HISTORY;
         if (in_rect(x, y, RROW_X, RROW_Y0 + 5 * RROW_DY, RROW_W, RROW_H)) return UI_HIT_HEARTBEAT;
+        if (in_rect(x, y, RROW_X, RROW_Y0 + 6 * RROW_DY, RROW_W, 54)) return UI_HIT_TOGGLE_HAPTICS;
         return UI_HIT_NONE;
     }
     if (w->screen == SCREEN_HEARTBEAT) {
@@ -1429,7 +1463,20 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
     if (w->screen == SCREEN_EVENTS) {
         if (in_rect(x, y, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H)) return UI_HIT_EVENTS_RELOAD;
         if (in_rect(x, y, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H)) return UI_HIT_EVENTS_RESET;
+        if (in_rect(x, y, SUB_ADD_X, SUB_BTN_Y, SUB_ADD_W, SUB_BTN_H)) return UI_HIT_EVENTS_ADD;
         if (in_rect(x, y, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H)) return UI_HIT_SUBVIEW_BACK;
+        unsigned first = first_visible(vm->events_scroll, w->event_pool.count, SUB_VISIBLE);
+        for (unsigned i = 0; i < SUB_VISIBLE && first + i < w->event_pool.count; i++) {
+            int ry = SUB_LIST_Y0 + (int)i * SUB_ROW_DY;
+            if (in_rect(x, y, EVT_EDIT_X, ry + 10, EVT_EDIT_W, 40)) {
+                if (arg_out) *arg_out = first + i;
+                return UI_HIT_EVENTS_EDIT;
+            }
+            if (w->event_pool.count > 1u && in_rect(x, y, EVT_DEL_X, ry + 10, EVT_DEL_W, 40)) {
+                if (arg_out) *arg_out = first + i;
+                return UI_HIT_EVENTS_DELETE;
+            }
+        }
         return UI_HIT_NONE;
     }
     if (w->screen == SCREEN_HISTORY) {
@@ -1452,6 +1499,8 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
         }
         if (in_rect(x, y, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H))
             return UI_HIT_TRACKER_SCREEN_OFF;
+        if (w->can_undo_skip && in_rect(x, y, TRK_UNDO_X, TRK_UNDO_Y, TRK_UNDO_W, TRK_UNDO_H))
+            return UI_HIT_TRACKER_UNDO_SKIP;
         if (w->settings.profile.enabled && !w->is_paused && in_rect(x, y, 60, HEART_BAR_Y, 1160, HEART_BAR_H))
             return UI_HIT_RIDE_PULSE;
         RideControl controls[5];
@@ -1488,6 +1537,7 @@ void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t
         if (vm->workout->is_event_active) draw_event_overlay(&c, vm);
     } else draw_summary_screen(&c, vm, anim->scroll.value);
     draw_footer(&c, vm);
+    draw_toast_pill(&c, vm->status_toast);
 }
 
 static uint64_t hash_u64(uint64_t h, uint64_t v) {
@@ -1525,12 +1575,14 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
     h = hash_u64(h, s->warmup_half_min);
     h = hash_u64(h, s->cooldown_half_min);
     h = hash_u64(h, (uint64_t)s->events_enabled | ((uint64_t)s->event_freq << 1) |
-                    ((uint64_t)s->sound_enabled << 4) | ((uint64_t)s->sound_volume << 5));
+                    ((uint64_t)s->sound_enabled << 4) | ((uint64_t)s->sound_volume << 5) |
+                    ((uint64_t)s->haptics_enabled << 8));
     h = hash_u64(h, (uint64_t)s->profile.enabled | ((uint64_t)s->profile.formula << 1) |
                     ((uint64_t)s->profile.age << 4) | ((uint64_t)s->profile.kg << 20));
     h = hash_u64(h, (uint64_t)w->is_running | ((uint64_t)w->is_paused << 1) |
                     ((uint64_t)w->is_event_active << 2) | ((uint64_t)w->completed_naturally << 3) |
-                    ((uint64_t)w->end_confirm_pending << 4) | ((uint64_t)w->clear_history_pending << 5));
+                    ((uint64_t)w->end_confirm_pending << 4) | ((uint64_t)w->clear_history_pending << 5) |
+                    ((uint64_t)w->can_undo_skip << 6));
     h = hash_u64(h, vm->setup_focus);
     h = hash_u64(h, vm->profile_focus);
     h = hash_u64(h, vm->events_scroll);
@@ -1552,6 +1604,7 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
         for (uint16_t i = 0; i < w->event_pool.count && i < WORKOUT_MAX_EVENTS; i++)
             h = hash_str(h, w->event_pool.items[i]);
     } else if (w->screen == SCREEN_HISTORY) {
+        h = hash_bytes(h, &w->history.lifetime, sizeof(w->history.lifetime));
         for (uint16_t i = 0; i < w->history.count && i < WORKOUT_MAX_HISTORY; i++)
             h = hash_bytes(h, &w->history.items[i], sizeof(w->history.items[i]));
     } else if (w->screen == SCREEN_SUMMARY) {

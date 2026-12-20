@@ -7,6 +7,21 @@ static bool key_equals(const char *key, size_t len, const char *name) {
     return len == nlen && memcmp(key, name, nlen) == 0;
 }
 
+static bool is_space_byte(char c) { return c == ' ' || c == '\t'; }
+
+static void trim_span(const char **ptr, size_t *len) {
+    while (*len > 0 && is_space_byte((*ptr)[0])) {
+        (*ptr)++;
+        (*len)--;
+    }
+    while (*len > 0 && is_space_byte((*ptr)[*len - 1])) (*len)--;
+}
+
+static size_t skip_utf8_bom(const uint8_t *buf, size_t size) {
+    if (size >= 3 && buf[0] == 0xEF && buf[1] == 0xBB && buf[2] == 0xBF) return 3;
+    return 0;
+}
+
 static bool parse_bool(const char *val, size_t len, bool *out) {
     if (len == 1 && val[0] == '0') {
         *out = false;
@@ -38,6 +53,8 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      "version=1\n"
                      "mode=%u\n"
                      "main_min=%u\n"
+                     "zone2_main_min=%u\n"
+                     "intervals_main_min=%u\n"
                      "slow_half_min=%u\n"
                      "fast_half_min=%u\n"
                      "warmup_half_min=%u\n"
@@ -46,9 +63,12 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      "event_freq=%u\n"
                      "sound_enabled=%u\n"
                      "sound_volume=%u\n"
+                     "haptics_enabled=%u\n"
                      "heartbeat=%u\nformula=%u\nage=%u\nweight_kg=%u\n",
                      (unsigned)cfg.mode,
                      (unsigned)cfg.main_min,
+                     (unsigned)cfg.zone2_main_min,
+                     (unsigned)cfg.intervals_main_min,
                      (unsigned)cfg.slow_half_min,
                      (unsigned)cfg.fast_half_min,
                      (unsigned)cfg.warmup_half_min,
@@ -57,6 +77,7 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      (unsigned)cfg.event_freq,
                      cfg.sound_enabled ? 1u : 0u,
                      (unsigned)cfg.sound_volume,
+                     cfg.haptics_enabled ? 1u : 0u,
                      cfg.profile.enabled ? 1u : 0u, (unsigned)cfg.profile.formula,
                      (unsigned)cfg.profile.age, (unsigned)cfg.profile.kg);
     if (n <= 0 || (size_t)n >= cap) return false;
@@ -66,70 +87,86 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
 
 static bool parse_settings_line(const char *line, size_t len, WorkoutSettings *parsed, bool *saw_version) {
     if (len > 0 && line[len - 1] == '\r') len--;
-    if (len == 0) return true;
+    trim_span(&line, &len);
+    if (len == 0 || line[0] == '#' || line[0] == ';') return true;
     const char *eq = memchr(line, '=', len);
     if (!eq || eq == line) return false;
+    const char *key = line;
     size_t klen = (size_t)(eq - line);
     const char *val = eq + 1;
     size_t vlen = len - klen - 1;
+    trim_span(&key, &klen);
+    trim_span(&val, &vlen);
+    if (klen == 0) return false;
     uint64_t num = 0;
 
-    if (key_equals(line, klen, "version")) {
+    if (key_equals(key, klen, "version")) {
         if (vlen != 1 || val[0] != '1') return false;
         *saw_version = true;
         return true;
     }
-    if (key_equals(line, klen, "mode")) {
+    if (key_equals(key, klen, "mode")) {
         if (!parse_u64(val, vlen, 1, &num) || num > 1ULL) return false;
         parsed->mode = (WorkoutMode)num;
         return true;
     }
-    if (key_equals(line, klen, "main_min")) {
+    if (key_equals(key, klen, "main_min")) {
         if (!parse_u64(val, vlen, 3, &num) || num < 1ULL || num > 360ULL) return false;
         parsed->main_min = (uint16_t)num;
         return true;
     }
-    if (key_equals(line, klen, "slow_half_min")) {
+    if (key_equals(key, klen, "zone2_main_min")) {
+        if (!parse_u64(val, vlen, 3, &num) || num < 1ULL || num > 360ULL) return false;
+        parsed->zone2_main_min = (uint16_t)num;
+        return true;
+    }
+    if (key_equals(key, klen, "intervals_main_min")) {
+        if (!parse_u64(val, vlen, 3, &num) || num < 1ULL || num > 360ULL) return false;
+        parsed->intervals_main_min = (uint16_t)num;
+        return true;
+    }
+    if (key_equals(key, klen, "slow_half_min")) {
         if (!parse_u64(val, vlen, 3, &num) || num < 1ULL || num > 120ULL) return false;
         parsed->slow_half_min = (uint16_t)num;
         return true;
     }
-    if (key_equals(line, klen, "fast_half_min")) {
+    if (key_equals(key, klen, "fast_half_min")) {
         if (!parse_u64(val, vlen, 3, &num) || num < 1ULL || num > 120ULL) return false;
         parsed->fast_half_min = (uint16_t)num;
         return true;
     }
-    if (key_equals(line, klen, "warmup_half_min")) {
+    if (key_equals(key, klen, "warmup_half_min")) {
         if (!parse_u64(val, vlen, 2, &num) || num > 60ULL) return false;
         parsed->warmup_half_min = (uint16_t)num;
         return true;
     }
-    if (key_equals(line, klen, "cooldown_half_min")) {
+    if (key_equals(key, klen, "cooldown_half_min")) {
         if (!parse_u64(val, vlen, 2, &num) || num > 60ULL) return false;
         parsed->cooldown_half_min = (uint16_t)num;
         return true;
     }
-    if (key_equals(line, klen, "events_enabled")) return parse_bool(val, vlen, &parsed->events_enabled);
-    if (key_equals(line, klen, "event_freq")) {
+    if (key_equals(key, klen, "events_enabled")) return parse_bool(val, vlen, &parsed->events_enabled);
+    if (key_equals(key, klen, "event_freq")) {
         if (!parse_u64(val, vlen, 1, &num) || num >= EVENT_FREQ_COUNT) return false;
         parsed->event_freq = (uint8_t)num;
         return true;
     }
-    if (key_equals(line, klen, "sound_enabled")) return parse_bool(val, vlen, &parsed->sound_enabled);
-    if (key_equals(line, klen, "sound_volume")) {
+    if (key_equals(key, klen, "sound_enabled")) return parse_bool(val, vlen, &parsed->sound_enabled);
+    if (key_equals(key, klen, "sound_volume")) {
         if (!parse_u64(val, vlen, 1, &num) || num < SOUND_VOL_LOW || num > SOUND_VOL_HIGH) return false;
         parsed->sound_volume = (uint8_t)num;
         return true;
     }
+    if (key_equals(key, klen, "haptics_enabled")) return parse_bool(val, vlen, &parsed->haptics_enabled);
     PulseProfile *p = &parsed->profile;
-    if (key_equals(line, klen, "heartbeat")) return parse_bool(val, vlen, &p->enabled);
-    if (key_equals(line, klen, "formula")) {
+    if (key_equals(key, klen, "heartbeat")) return parse_bool(val, vlen, &p->enabled);
+    if (key_equals(key, klen, "formula")) {
         if (!parse_u64(val, vlen, 1, &num) || num > FORMULA_MALE) return false;
         p->formula = (CalorieFormula)num;
-    } else if (key_equals(line, klen, "age")) {
+    } else if (key_equals(key, klen, "age")) {
         if (!parse_u64(val, vlen, 3, &num) || (num && (num < PROFILE_MIN_AGE || num > PROFILE_MAX_AGE))) return false;
         p->age = (uint16_t)num;
-    } else if (key_equals(line, klen, "weight_kg")) {
+    } else if (key_equals(key, klen, "weight_kg")) {
         if (!parse_u64(val, vlen, 3, &num) || (num && (num < PROFILE_MIN_KG || num > PROFILE_MAX_KG))) return false;
         p->kg = (uint16_t)num;
     }
@@ -140,8 +177,10 @@ bool storage_settings_deserialize(WorkoutSettings *s, const uint8_t *buf, size_t
     if (!s || !buf || size == 0 || size > STORAGE_SETTINGS_BUF_SIZE) return false;
     WorkoutSettings parsed;
     workout_settings_defaults(&parsed);
+    parsed.zone2_main_min = 0;
+    parsed.intervals_main_min = 0;
     bool saw_version = false;
-    size_t pos = 0;
+    size_t pos = skip_utf8_bom(buf, size);
     for (size_t guard = 0; pos < size && guard < STORAGE_SETTINGS_BUF_SIZE; guard++) {
         size_t start = pos;
         while (pos < size && buf[pos] != '\n') {
@@ -175,8 +214,30 @@ bool storage_settings_save(const WorkoutSettings *s, const StorageIo *io) {
     return storage_settings_serialize(s, buf, sizeof(buf), &sz) && io->write(io->ctx, buf, sz);
 }
 
-// Normalizes UTF-8 dashes, bullets, and quotes into crisp ASCII for the 8x8 font.
-static size_t sanitize_event_line(const uint8_t *src, size_t len, char *dst, size_t cap) {
+static char transliterate_latin1(uint8_t b2) {
+    if (b2 >= 0x80 && b2 <= 0x85) return 'A';
+    if (b2 == 0x87) return 'C';
+    if (b2 >= 0x88 && b2 <= 0x8B) return 'E';
+    if (b2 >= 0x8C && b2 <= 0x8F) return 'I';
+    if (b2 == 0x91) return 'N';
+    if ((b2 >= 0x92 && b2 <= 0x96) || b2 == 0x98) return 'O';
+    if (b2 == 0x97) return 'x';
+    if (b2 >= 0x99 && b2 <= 0x9C) return 'U';
+    if (b2 == 0x9D) return 'Y';
+    if (b2 == 0x9F) return 's';
+    if (b2 >= 0xA0 && b2 <= 0xA5) return 'a';
+    if (b2 == 0xA7) return 'c';
+    if (b2 >= 0xA8 && b2 <= 0xAB) return 'e';
+    if (b2 >= 0xAC && b2 <= 0xAF) return 'i';
+    if (b2 == 0xB1) return 'n';
+    if ((b2 >= 0xB2 && b2 <= 0xB6) || b2 == 0xB8) return 'o';
+    if (b2 >= 0xB9 && b2 <= 0xBC) return 'u';
+    if (b2 == 0xBD || b2 == 0xBF) return 'y';
+    return 0;
+}
+
+// Normalizes UTF-8 punctuation and Latin-1 / Turkish characters into clean ASCII.
+size_t storage_event_sanitize(const uint8_t *src, size_t len, char *dst, size_t cap) {
     if (!src || !dst || cap == 0) return 0;
     size_t out = 0;
     for (size_t i = 0; i < len && out + 1 < cap; i++) {
@@ -187,6 +248,37 @@ static size_t sanitize_event_line(const uint8_t *src, size_t len, char *dst, siz
             if (b2 == 0xA2) { dst[out++] = '*'; i += 2; continue; }
             if (b2 == 0x98 || b2 == 0x99) { dst[out++] = '\''; i += 2; continue; }
             if (b2 == 0x9C || b2 == 0x9D) { dst[out++] = '"'; i += 2; continue; }
+            i += 2;
+            continue;
+        }
+        if (b == 0xC2 && i + 1 < len) {
+            uint8_t b2 = src[i + 1];
+            if (b2 == 0xA0) dst[out++] = ' ';
+            else if (b2 == 0xB7) dst[out++] = '*';
+            i++;
+            continue;
+        }
+        if (b == 0xC3 && i + 1 < len) {
+            char mapped = transliterate_latin1(src[i + 1]);
+            if (mapped) dst[out++] = mapped;
+            i++;
+            continue;
+        }
+        if (b == 0xC4 && i + 1 < len) {
+            uint8_t b2 = src[i + 1];
+            if (b2 == 0x9E) dst[out++] = 'G';
+            else if (b2 == 0x9F) dst[out++] = 'g';
+            else if (b2 == 0xB0) dst[out++] = 'I';
+            else if (b2 == 0xB1) dst[out++] = 'i';
+            i++;
+            continue;
+        }
+        if (b == 0xC5 && i + 1 < len) {
+            uint8_t b2 = src[i + 1];
+            if (b2 == 0x9E) dst[out++] = 'S';
+            else if (b2 == 0x9F) dst[out++] = 's';
+            i++;
+            continue;
         }
         if (b >= 32 && b <= 126) {
             dst[out++] = (char)b;
@@ -222,7 +314,7 @@ bool storage_events_deserialize(EventList *list, const uint8_t *buf, size_t size
     if (!list || !buf || size == 0 || size > STORAGE_EVENTS_BUF_SIZE) return false;
     EventList parsed;
     memset(&parsed, 0, sizeof(parsed));
-    size_t pos = 0;
+    size_t pos = skip_utf8_bom(buf, size);
     for (size_t guard = 0; pos < size && guard < STORAGE_EVENTS_BUF_SIZE; guard++) {
         size_t start = pos;
         while (pos < size && buf[pos] != '\n') {
@@ -233,7 +325,7 @@ bool storage_events_deserialize(EventList *list, const uint8_t *buf, size_t size
         if (line_len > 0 && buf[start + line_len - 1] == '\r') line_len--;
         if (parsed.count < WORKOUT_MAX_EVENTS && line_len > 0) {
             char clean[WORKOUT_EVENT_TEXT_MAX];
-            if (sanitize_event_line(buf + start, line_len, clean, sizeof(clean)) > 0) {
+            if (storage_event_sanitize(buf + start, line_len, clean, sizeof(clean)) > 0 && clean[0] != '#') {
                 snprintf(parsed.items[parsed.count], sizeof(parsed.items[0]), "%s", clean);
                 parsed.count++;
             }
@@ -266,6 +358,15 @@ bool storage_history_serialize(const RideHistory *h, uint8_t *out, size_t cap, s
     int hdr = snprintf((char *)out, cap, "version=2\n");
     if (hdr <= 0 || (size_t)hdr >= cap) return false;
     size_t pos = (size_t)hdr;
+    if (h->lifetime.total_rides > 0u) {
+        int meta = snprintf((char *)out + pos, cap - pos, "# lifetime=%u,%llu,%u,%u\n",
+                            (unsigned)h->lifetime.total_rides,
+                            (unsigned long long)h->lifetime.total_active_sec,
+                            (unsigned)h->lifetime.total_quests,
+                            (unsigned)h->lifetime.total_kcal_tenths);
+        if (meta <= 0 || pos + (size_t)meta >= cap) return false;
+        pos += (size_t)meta;
+    }
     uint16_t count = h->count > WORKOUT_MAX_HISTORY ? WORKOUT_MAX_HISTORY : h->count;
     for (uint16_t i = 0; i < count; i++) {
         const RideHistoryItem *it = &h->items[i];
@@ -315,13 +416,37 @@ static bool parse_history_csv_line(const char *line, size_t len, bool extended, 
     return true;
 }
 
+static bool parse_lifetime_line(const char *line, size_t len, LifetimeStats *out) {
+    static const char PREFIX[] = "# lifetime=";
+    const size_t plen = sizeof(PREFIX) - 1;
+    if (len <= plen || memcmp(line, PREFIX, plen) != 0) return false;
+    uint64_t fields[4] = {0};
+    size_t field = 0, start = plen;
+    for (size_t i = plen; i <= len; i++) {
+        if (i == len || line[i] == ',') {
+            if (field >= 4u) return false;
+            if (!parse_u64(line + start, i - start, field == 1 ? 19u : 10u, &fields[field])) return false;
+            field++;
+            start = i + 1;
+        }
+    }
+    if (field != 4u || fields[0] > UINT32_MAX || fields[2] > UINT32_MAX || fields[3] > UINT32_MAX)
+        return false;
+    out->total_rides = (uint32_t)fields[0];
+    out->total_active_sec = fields[1];
+    out->total_quests = (uint32_t)fields[2];
+    out->total_kcal_tenths = (uint32_t)fields[3];
+    return true;
+}
+
 bool storage_history_deserialize(RideHistory *h, const uint8_t *buf, size_t size) {
     if (!h || !buf || size == 0 || size > STORAGE_HISTORY_BUF_SIZE) return false;
     RideHistory parsed;
     bool extended = false;
+    bool saw_lifetime = false;
     memset(&parsed, 0, sizeof(parsed));
     bool saw_version = false;
-    size_t pos = 0;
+    size_t pos = skip_utf8_bom(buf, size);
     for (size_t guard = 0; pos < size && guard < STORAGE_HISTORY_BUF_SIZE; guard++) {
         size_t start = pos;
         while (pos < size && buf[pos] != '\n') {
@@ -336,6 +461,8 @@ bool storage_history_deserialize(RideHistory *h, const uint8_t *buf, size_t size
                 if (len != 9 || memcmp(line, "version=", 8) != 0 || (line[8] != '1' && line[8] != '2')) return false;
                 extended = line[8] == '2';
                 saw_version = true;
+            } else if (line[0] == '#') {
+                if (!saw_lifetime && parse_lifetime_line(line, len, &parsed.lifetime)) saw_lifetime = true;
             } else if (parsed.count < WORKOUT_MAX_HISTORY) {
                 RideHistoryItem item;
                 if (parse_history_csv_line(line, len, extended, &item)) {
@@ -346,6 +473,16 @@ bool storage_history_deserialize(RideHistory *h, const uint8_t *buf, size_t size
         if (pos < size && buf[pos] == '\n') pos++;
     }
     if (!saw_version) return false;
+    if (!saw_lifetime || parsed.lifetime.total_rides < parsed.count) {
+        LifetimeStats sum = {0};
+        sum.total_rides = parsed.count;
+        for (uint16_t i = 0; i < parsed.count; i++) {
+            sum.total_active_sec += parsed.items[i].active_sec;
+            sum.total_quests += parsed.items[i].quests_completed;
+            sum.total_kcal_tenths += parsed.items[i].pulse.kcal_tenths;
+        }
+        parsed.lifetime = sum;
+    }
     *h = parsed;
     return true;
 }

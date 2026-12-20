@@ -27,6 +27,8 @@ static AudioOutBuffer *audio_queue[MAX_AUDIO_QUEUE];
 static unsigned audio_queued, cue_count;
 static char cue_log[MAX_CUE_LOG + 1];
 static int cue_peaks[MAX_CUE_LOG];
+static bool rumble_on;
+static unsigned rumble_pulses, swkbd_calls;
 
 static bool is(const char *name) { return strcmp(scenario, name) == 0; }
 
@@ -138,6 +140,18 @@ bool appletMainLoop(void) {
         now_ns += 100000000ULL;
         return step < 10;
     }
+    if (is("haptics-and-undo-skip")) {
+        now_ns += 300000000ULL;
+        return step < 10;
+    }
+    if (is("swkbd-edit-and-list-paging")) {
+        now_ns += 100000000ULL;
+        return step < 10;
+    }
+    if (is("touch-hold-repeat-and-mode-memory")) {
+        now_ns += 150000000ULL;
+        return step < 13;
+    }
     now_ns += 250000000ULL;
     return step < 8;
 }
@@ -226,6 +240,17 @@ u64 padGetButtonsDown(const PadState *pad) {
         if (step == 5) return HidNpadButton_ZR; // Start Ride
         if (step == 7) return HidNpadButton_A; // Wake screen without pausing
     }
+    if (is("haptics-and-undo-skip")) {
+        if (step == 2) return HidNpadButton_ZR;    // Start Ride
+        if (step == 3) return HidNpadButton_R;     // Skip Warm-up -> Zone 2 (triggers rumble + undo)
+        if (step == 5) return HidNpadButton_Minus; // Undo skip -> back to Warm-up
+    }
+    if (is("swkbd-edit-and-list-paging")) {
+        if (step == 2) return HidNpadButton_A;     // Add event via swkbd (8 -> 9)
+        if (step == 6) return HidNpadButton_R;     // Page down
+        if (step == 7) return HidNpadButton_L;     // Page up
+        if (step == 8) return HidNpadButton_B;     // Back to Setup
+    }
     return 0;
 }
 
@@ -272,6 +297,16 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     if (is("volume-preview-and-scaling")) {
         if (step == 2 || step == 4 || step == 6 || step == 8)
             return emit_touch(states, count, 1140, 320); // Tap volume pill: High->Off->Low->Med->High
+    }
+    if (is("swkbd-edit-and-list-paging")) {
+        if (step == 1) return emit_touch(states, count, 850, 255);  // Open Events
+        if (step == 3) return emit_touch(states, count, 1080, 170); // Tap Edit on row 0
+        if (step == 5) return emit_touch(states, count, 1160, 170); // Tap Del on row 0 (9 -> 8)
+    }
+    if (is("touch-hold-repeat-and-mode-memory")) {
+        if (step >= 2 && step <= 6) return emit_touch(states, count, 590, 240); // Hold main_min + (600ms -> repeats)
+        if (step == 8) return emit_touch(states, count, 420, 110);  // Tap Intervals tab (switches to 30m)
+        if (step == 10) return emit_touch(states, count, 120, 110); // Tap Zone 2 tab (restores remembered duration)
     }
     if (is("touch-setup-and-tracker")) {
         if (step == 2) return emit_touch(states, count, 420, 110);  // Tap Intervals tab
@@ -391,6 +426,45 @@ Result audoutAppendAudioOutBuffer(AudioOutBuffer *buffer) {
     return 0;
 }
 
+Result hidInitializeVibrationDevices(HidVibrationDeviceHandle *handles, size_t total_handles,
+                                     HidNpadIdType id, u32 style_tag) {
+    (void)id;
+    (void)style_tag;
+    for (size_t i = 0; i < total_handles; i++) handles[i].id = (u32)(i + 1u);
+    return 0;
+}
+
+Result hidSendVibrationValue(HidVibrationDeviceHandle handle, const HidVibrationValue *value) {
+    assert(handle.id > 0u && value != NULL);
+    assert(value->freq_low > 0.0f && value->freq_high > 0.0f);
+    bool active = value->amp_low > 0.0f || value->amp_high > 0.0f;
+    if (active && !rumble_on) rumble_pulses++;
+    rumble_on = active;
+    return 0;
+}
+
+Result swkbdCreate(SwkbdConfig *c, s32 reply_types) {
+    (void)reply_types;
+    assert(c != NULL);
+    memset(c, 0, sizeof(*c));
+    return 0;
+}
+void swkbdConfigMakePresetDefault(SwkbdConfig *c) { assert(c != NULL); }
+void swkbdConfigSetHeaderText(SwkbdConfig *c, const char *str) { if (c) c->header = str; }
+void swkbdConfigSetGuideText(SwkbdConfig *c, const char *str) { if (c) c->guide = str; }
+void swkbdConfigSetInitialText(SwkbdConfig *c, const char *str) { if (c) c->initial = str; }
+void swkbdConfigSetStringLenMax(SwkbdConfig *c, u32 value) { if (c) c->max_len = value; }
+Result swkbdShow(SwkbdConfig *c, char *outstr, size_t outstr_size) {
+    assert(c != NULL && outstr != NULL && outstr_size > 16);
+    swkbd_calls++;
+    if (swkbd_calls == 1)
+        snprintf(outstr, outstr_size, "Plank \xE2\x80\x94 1.5 min");
+    else
+        snprintf(outstr, outstr_size, "Edited Stretch - 45 sec");
+    return 0;
+}
+void swkbdClose(SwkbdConfig *c) { assert(c != NULL); }
+
 Result audoutGetReleasedAudioOutBuffer(AudioOutBuffer **buffer, u32 *num_buffers) {
     assert(audio_active && buffer && num_buffers);
     if (audio_queued == 0) { *buffer = NULL; *num_buffers = 0; return 0; }
@@ -434,6 +508,17 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
         if (is("debounced-setup-save") && step == 4) {
             FILE *f = fopen("test_data/settings.ini", "rb");
             assert(f == NULL);
+        }
+        if (is("swkbd-edit-and-list-paging")) {
+            if (step == 2) assert(w->event_pool.count == 9);
+            if (step == 3) assert(strcmp(w->event_pool.items[0], "Edited Stretch - 45 sec") == 0);
+            if (step == 5) assert(w->event_pool.count == 8);
+            if (step == 6) assert(vm->events_scroll == 2);
+            if (step == 7) assert(vm->events_scroll == 0);
+        }
+        if (is("haptics-and-undo-skip")) {
+            if (step == 3) assert(w->phase_index == 1 && w->can_undo_skip);
+            if (step == 5) assert(w->phase_index == 0 && !w->can_undo_skip);
         }
         printf("UI scr=%d mode=%d main=%u run=%d pause=%d evt=%d endc=%d snd=%d ph=%u/%u ptype=%d act=%llu prem=%llu qdone=%u qtmr=%u hist=%u nat=%d starts=%u ir=%d checks=%u hash=%08x\n",
                (int)w->screen, (int)w->settings.mode, (unsigned)w->settings.main_min,
@@ -538,6 +623,7 @@ static void test_ui_targets(void) {
     assert(ui_hit_test(&vm, 750, 320, NULL) == UI_HIT_TOGGLE_SOUND);
     assert(ui_hit_test(&vm, 1140, 320, NULL) == UI_HIT_CYCLE_SOUND_VOL);
     assert(ui_hit_test(&vm, 800, 450, NULL) == UI_HIT_HEARTBEAT);
+    assert(ui_hit_test(&vm, 800, 520, NULL) == UI_HIT_TOGGLE_HAPTICS);
     w.settings.events_enabled = true;
     assert(workout_start(&w, 0));
     assert(ui_hit_test(&vm, 80, 35, NULL) == UI_HIT_TRACKER_SCREEN_OFF);
@@ -578,6 +664,7 @@ int main(int argc, char **argv) {
     assert(!lbl_active && !psm_active && !fb_active);
     assert(!fake_ir_open && !fake_ir_running);
     assert(!audio_active && !audio_started);
+    assert(!rumble_on);
     assert(backlight_on);
     assert(!auto_sleep_disabled);
     if (is("pulse-success")) assert(fake_ir_starts == 1);
@@ -599,6 +686,8 @@ int main(int argc, char **argv) {
         assert(cue_peaks[0] >= 2500 && cue_peaks[0] < cue_peaks[1]);
         assert(cue_peaks[1] < cue_peaks[2] && cue_peaks[2] >= 10500);
     }
+    if (is("haptics-and-undo-skip")) assert(rumble_pulses >= 2);
+    if (is("swkbd-edit-and-list-paging")) assert(swkbd_calls == 2);
     printf("CUES n=%u seq=%s\n", cue_count, cue_log);
     putchar('\x1e');
     return rc;

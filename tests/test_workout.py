@@ -272,13 +272,41 @@ int main(void) {
     workout_save_interrupted(&w, 1000200ULL);
     assert(!w.is_running && w.history.count == 1);
 
-    // Weekly stats filter out > 7 days
+    // Per-mode remembered durations
+    WorkoutSettings ms;
+    workout_settings_defaults(&ms);
+    ms.main_min = 65;
+    workout_set_mode(&ms, WORKOUT_MODE_INTERVALS);
+    assert(ms.mode == WORKOUT_MODE_INTERVALS && ms.main_min == 30);
+    ms.main_min = 25;
+    workout_set_mode(&ms, WORKOUT_MODE_ZONE2);
+    assert(ms.mode == WORKOUT_MODE_ZONE2 && ms.main_min == 65);
+    workout_set_mode(&ms, WORKOUT_MODE_INTERVALS);
+    assert(ms.main_min == 25);
+
+    // Remaining ride time & Undo Skip window
+    workout_settings_defaults(&w.settings);
+    assert(workout_start(&w, 1000));
+    assert(workout_remaining_ms(&w) == 55ULL * 60000ULL);
+    workout_tick(&w, 61000, 2000000ULL); // 1m into 5m warmup
+    assert(workout_remaining_ms(&w) == 54ULL * 60000ULL);
+    workout_skip_phase(&w, 61000, 2000000ULL);
+    assert(w.phase_index == 1 && w.can_undo_skip);
+    assert(workout_undo_skip(&w, 65000));
+    assert(w.phase_index == 0 && w.phase_remaining_ms == 4ULL * 60000ULL && !w.can_undo_skip);
+    workout_skip_phase(&w, 65000, 2000000ULL);
+    workout_tick(&w, 74000, 2000009ULL); // >8s expires undo
+    assert(!w.can_undo_skip && !workout_undo_skip(&w, 74000));
+
+    // Weekly stats filter out > 7 days and guard invalid RTC (0)
     w.history.count = 2;
     w.history.items[0] = (RideHistoryItem){.timestamp_sec = 2000000ULL, .active_sec = 1800, .completed_naturally = true};
     w.history.items[1] = (RideHistoryItem){.timestamp_sec = 100000ULL, .active_sec = 3600, .completed_naturally = true};
     uint32_t rides = 0, mins = 0;
     workout_weekly_stats(&w.history, 2000010ULL, &rides, &mins);
     assert(rides == 1 && mins == 30);
+    workout_weekly_stats(&w.history, 0ULL, &rides, &mins);
+    assert(rides == 0 && mins == 0);
     return 0;
 }
 """,
@@ -326,16 +354,21 @@ int main(void) {
     const char *bad_vol = "version=1\nsound_volume=9\n";
     assert(!storage_settings_deserialize(&out_s, (const uint8_t *)bad_vol, strlen(bad_vol)));
 
-    // UTF-8 em-dash and en-dash normalization in events.txt
-    const char *utf8_ev = "Plank \xE2\x80\x94 30\xE2\x80\x93" "45 sec\n\n  Pushups  \n";
+    // Comments, UTF-8 BOM, and whitespace around '=' in settings.ini
+    const char *friendly_s = "\xEF\xBB\xBF# Custom settings\n  version = 1 \n; comment\n main_min = 50 \n haptics_enabled = 0 \n zone2_main_min = 50 \n intervals_main_min = 25 \n";
+    assert(storage_settings_deserialize(&out_s, (const uint8_t *)friendly_s, strlen(friendly_s)));
+    assert(out_s.main_min == 50 && !out_s.haptics_enabled && out_s.intervals_main_min == 25);
+
+    // UTF-8 BOM, comments, dashes, and Latin/Turkish transliteration in events.txt
+    const char *utf8_ev = "\xEF\xBB\xBF# Commented out quest\nPlank \xE2\x80\x94 30\xE2\x80\x93" "45 sec\n\n  \xC5\x9E\xC4\xB1nav & \xC3\x9Cbungen 2\xC3\x97" "10  \n";
     EventList ev;
     assert(storage_events_deserialize(&ev, (const uint8_t *)utf8_ev, strlen(utf8_ev)));
     assert(ev.count == 2);
     assert(strcmp(ev.items[0], "Plank - 30-45 sec") == 0);
-    assert(strcmp(ev.items[1], "Pushups") == 0);
+    assert(strcmp(ev.items[1], "Sinav & Ubungen 2x10") == 0);
 
-    // History roundtrip
-    RideHistory h = {.count = 2};
+    // History roundtrip with lifetime stats (including >50 lifetime rides)
+    RideHistory h = {.count = 2, .lifetime = {.total_rides = 75, .total_active_sec = 99999, .total_quests = 40, .total_kcal_tenths = 12345}};
     h.items[0] = (RideHistoryItem){1700000100ULL, WORKOUT_MODE_ZONE2, 2700, true, 3, {0}};
     h.items[1] = (RideHistoryItem){1700000000ULL, WORKOUT_MODE_INTERVALS, 915, false, 1, {0}};
     uint8_t hbuf[STORAGE_HISTORY_BUF_SIZE];
@@ -344,8 +377,14 @@ int main(void) {
     RideHistory out_h;
     assert(storage_history_deserialize(&out_h, hbuf, hsz));
     assert(out_h.count == 2);
+    assert(out_h.lifetime.total_rides == 75 && out_h.lifetime.total_active_sec == 99999);
     assert(out_h.items[0].active_sec == 2700 && out_h.items[0].quests_completed == 3 && out_h.items[0].completed_naturally);
     assert(out_h.items[1].mode == WORKOUT_MODE_INTERVALS && !out_h.items[1].completed_naturally);
+
+    // Legacy history without # lifetime= reconstructs totals from rows
+    const char *legacy_h = "version=1\n1700000100,0,1200,1,2\n1700000000,1,600,0,1\n";
+    assert(storage_history_deserialize(&out_h, (const uint8_t *)legacy_h, strlen(legacy_h)));
+    assert(out_h.lifetime.total_rides == 2 && out_h.lifetime.total_active_sec == 1800 && out_h.lifetime.total_quests == 3);
     return 0;
 }
 """,
