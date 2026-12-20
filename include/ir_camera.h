@@ -2,8 +2,6 @@
 #include <switch.h>
 #include "heartrate.h"
 
-enum { IR_SESSION_LIMIT_MS = 25000 };
-
 typedef enum { IR_DISCOVERY, IR_IMAGE } IrMode;
 typedef enum { IR_SETTLING, IR_VARYING, IR_FLAT, IR_CLIPPED, IR_DARK, IR_SLOW, IR_MOTION } IrQuality;
 
@@ -20,7 +18,8 @@ typedef struct {
     uint8_t grid[50];
     uint64_t started_ms, mode_ms, next_probe_ms, last_frame;
     Result last_error;
-    uint8_t exposure_idx, adjustments, bad_streak;
+    uint8_t exposure_idx, adjustments, bad_streak, good_streak, reversals;
+    int8_t last_adapt_dir;
     bool initialized, running, selected, processor_started;
 } IrCamera;
 

@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include "calories.h"
 
-enum { HR_HZ = 25, HR_WINDOW = HR_HZ * 8, HR_TIMEOUT_MS = 15000 };
+enum { HR_HZ = 25, HR_WINDOW = HR_HZ * 8 };
 typedef enum {
     HR_IDLE, HR_WAIT, HR_COLLECT, HR_WEAK, HR_STEADY, HR_OK,
     HR_LOOKING, HR_STARTING, HR_UNAVAILABLE, HR_ERROR, HR_TIMEOUT, HR_CANCELLED,

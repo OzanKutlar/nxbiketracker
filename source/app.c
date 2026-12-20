@@ -1058,7 +1058,7 @@ int app_run(void) {
 
         s64 sleep_ms = FRAME_IDLE_MS;
         if (focused && !app->screen_off) {
-            if (app->camera.running) sleep_ms = 3;
+            if (app->camera.running) sleep_ms = 8;
             else if (app->ui.anim.busy || app->workout.is_running) {
                 uint64_t after_draw = milliseconds();
                 uint64_t spent = after_draw >= now_ms ? after_draw - now_ms : 0;

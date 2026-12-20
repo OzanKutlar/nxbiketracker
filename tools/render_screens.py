@@ -105,6 +105,13 @@ int main(int argc, char **argv) {
     vm.now_ms = 426000;
     snap(fb, dir, "06_tracker", &vm);
 
+    cam.running = true;
+    cam.quality = IR_VARYING;
+    cam.reading.status = HR_STEADY;
+    snap(fb, dir, "06b_tracker_pulse", &vm);
+    cam.running = false;
+    cam.reading.status = HR_OK;
+
     workout_open_event(&w, vm.now_ms);
     vm.now_ms += 2500;
     snap(fb, dir, "07_sidequest", &vm);

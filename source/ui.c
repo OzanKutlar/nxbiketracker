@@ -404,6 +404,19 @@ static Rgb update_animation(UiAnimator *a, const UiViewModel *vm) {
             p->value = p->start + (position - p->start) * t;
         }
     }
+    bool pulse_active = vm->camera && vm->camera->running &&
+                        (w->screen == SCREEN_HEARTBEAT ||
+                         (w->screen == SCREEN_TRACKER && w->settings.profile.enabled &&
+                          !w->is_paused && !w->is_event_active));
+    float pulse_target = pulse_active ? 1.0f : 0.0f;
+    if (reset) {
+        a->pulse = (UiTransition){pulse_target, pulse_target, pulse_target, vm->now_ms};
+    } else if (enter) {
+        a->pulse = (UiTransition){0.0f, 0.0f, 0.0f, vm->now_ms};
+        transition(a, &a->pulse, pulse_target, 750, false);
+    } else {
+        transition(a, &a->pulse, pulse_target, pulse_active ? 750 : 650, false);
+    }
     unsigned scroll = 0;
     if (w->screen == SCREEN_HISTORY)
         scroll = first_visible(vm->history_scroll, w->history.count, UI_LIST_ROWS);
@@ -733,44 +746,79 @@ static float trace_scale(const float *v, unsigned n, float level) {
     return scale > floor ? scale : floor;
 }
 
-static void draw_ir_trace(Canvas *c, const HeartReading *h) {
-    enum { X = 698, Y = 296, W = 520, H = 128, SAMPLES = HR_HZ * 4 };
-    fill_round_rect(c, X, Y, W, H, 9, (Rgb){8,16,21}, 255);
-    stroke_round_rect(c, X, Y, W, H, 9, 1, COL_BLUE_LIGHT, 64);
+static uint8_t scale_alpha(uint8_t base, uint8_t alpha) {
+    return (uint8_t)(((unsigned)base * (unsigned)alpha + 127u) / 255u);
+}
+
+static void draw_pulse_wave(Canvas *c, int x, int y, int w, int h,
+                            const HeartReading *hr, const IrCamera *cam,
+                            uint8_t box_alpha, uint8_t trace_alpha) {
+    if (box_alpha == 0 || w <= 24 || h <= 24) return;
+    fill_round_rect(c, x, y, w, h, 9, (Rgb){8, 16, 21}, scale_alpha(242, box_alpha));
+    stroke_round_rect(c, x, y, w, h, 9, 1, COL_BLUE_LIGHT, scale_alpha(72, box_alpha));
     for (int i = 1; i < 8; ++i)
-        fill_rect(c, X + i * W / 8, Y + 6, 1, H - 12, COL_WHITE, i % 2 ? 10 : 23);
-    fill_rect(c, X + 8, Y + H / 2, W - 16, 1, COL_WHITE, 45);
+        fill_rect(c, x + i * w / 8, y + 6, 1, h - 12, COL_WHITE, scale_alpha(i % 2 ? 10 : 23, box_alpha));
+    int mid_y = y + h / 2;
+    fill_rect(c, x + 8, mid_y, w - 16, 1, COL_WHITE, scale_alpha(45, box_alpha));
+    if (trace_alpha == 0) return;
+
+    enum { SAMPLES = HR_HZ * 4 };
     float wave[SAMPLES];
-    unsigned n = heart_wave(h, wave, SAMPLES);
+    bool usable = hr != NULL;
+    if (cam && cam->running && cam->quality != IR_SETTLING && cam->quality != IR_VARYING)
+        usable = false;
+    unsigned n = usable ? heart_wave(hr, wave, SAMPLES) : 0;
+    Rgb ink = (hr && (hr->status == HR_OK || hr->status == HR_STEADY)) ? COL_TEAL : COL_SKY;
+    uint8_t line_a = scale_alpha(230, trace_alpha);
+    uint8_t edge_a = (uint8_t)(0.85f * (float)line_a + 0.5f);
+    float cy = (float)mid_y + 0.5f;
+
     if (n < 2) {
-        if (h->samples) {
-            const char *note = h->status == HR_WAIT ? "Waiting for usable light" :
-                               h->status == HR_COLLECT ? "Collecting samples" : "No usable trace";
-            ui_font_draw_centered(c, X + W / 2, Y + 28, note, 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, false);
-        }
+        fill_span(c, x + 8, x + w - 8, mid_y - 1, ink, edge_a);
+        fill_span(c, x + 8, x + w - 8, mid_y, ink, line_a);
+        fill_span(c, x + 8, x + w - 8, mid_y + 1, ink, edge_a);
+        fill_circle_aa(c, (float)(x + w - 8), cy, 4.0f, ink, trace_alpha);
         return;
     }
+
     float px[SAMPLES], py[SAMPLES];
-    float scale = trace_scale(wave, n, h->raw);
-    Rgb ink = h->status == HR_OK || h->status == HR_STEADY ? COL_TEAL : COL_SKY;
-    for (unsigned i = 0; i < n; ++i) {
-        px[i] = X + 8 + (float)(i + SAMPLES - n) * (W - 16) / (SAMPLES - 1);
-        py[i] = Y + H / 2 - clampf(wave[i] / scale, -1, 1) * (H / 2 - 10);
+    float scale = trace_scale(wave, n, hr->raw);
+    float x0 = (float)(x + 8);
+    float span = (float)(w - 16);
+    float amp_h = (float)(h / 2 - 10);
+    unsigned pad = SAMPLES - n;
+    for (unsigned i = 0; i < SAMPLES; ++i) {
+        px[i] = x0 + (float)i * span / (float)(SAMPLES - 1);
+        if (i < pad) {
+            py[i] = cy;
+        } else {
+            float sample = wave[i - pad];
+            unsigned idx = i - pad;
+            if (pad > 0 && idx < 4) sample *= (float)(idx + 1) / 5.0f;
+            py[i] = cy - clampf(sample / scale, -1.0f, 1.0f) * amp_h;
+        }
     }
+
+    unsigned start_seg = pad > 1 ? pad - 1 : 0;
     const float rad = 1.35f;
     const float cutoff = rad + 0.65f;
     const float cutoff_d2 = cutoff * cutoff;
-    int gx0 = (int)(px[0] - cutoff);
-    int gx1 = (int)(px[n - 1] + cutoff) + 1;
-    if (gx0 < X + 2) gx0 = X + 2;
-    if (gx1 > X + W - 2) gx1 = X + W - 2;
-    unsigned seg = 0;
+    int gx0 = (int)(px[start_seg] - cutoff);
+    int gx1 = (int)(px[SAMPLES - 1] + cutoff) + 1;
+    if (gx0 < x + 2) gx0 = x + 2;
+    if (gx1 > x + w - 2) gx1 = x + w - 2;
+    if (pad > 1 && gx0 > x + 8) {
+        fill_span(c, x + 8, gx0, mid_y - 1, ink, edge_a);
+        fill_span(c, x + 8, gx0, mid_y, ink, line_a);
+        fill_span(c, x + 8, gx0, mid_y + 1, ink, edge_a);
+    }
+    unsigned seg = start_seg;
     for (int ix = gx0; ix <= gx1; ++ix) {
         float fx = (float)ix + 0.5f;
-        while (seg + 1 < n - 1 && px[seg + 1] + cutoff < fx) ++seg;
-        float lo_y = (float)(Y + H), hi_y = (float)Y;
+        while (seg + 1 < SAMPLES - 1 && px[seg + 1] + cutoff < fx) ++seg;
+        float lo_y = (float)(y + h), hi_y = (float)y;
         unsigned end = seg;
-        while (end < n - 1 && px[end] - cutoff <= fx) {
+        while (end < SAMPLES - 1 && px[end] - cutoff <= fx) {
             float a = py[end] < py[end + 1] ? py[end] : py[end + 1];
             float b = py[end] > py[end + 1] ? py[end] : py[end + 1];
             if (a < lo_y) lo_y = a;
@@ -779,8 +827,8 @@ static void draw_ir_trace(Canvas *c, const HeartReading *h) {
         }
         int iy0 = (int)(lo_y - cutoff);
         int iy1 = (int)(hi_y + cutoff) + 1;
-        if (iy0 < Y + 2) iy0 = Y + 2;
-        if (iy1 > Y + H - 2) iy1 = Y + H - 2;
+        if (iy0 < y + 2) iy0 = y + 2;
+        if (iy1 > y + h - 2) iy1 = y + h - 2;
         for (int iy = iy0; iy <= iy1; ++iy) {
             float fy = (float)iy + 0.5f;
             float min_d2 = cutoff_d2;
@@ -795,11 +843,11 @@ static void draw_ir_trace(Canvas *c, const HeartReading *h) {
             }
             if (min_d2 < cutoff_d2) {
                 float cov = clampf(0.5f - (sqrtf_exact(min_d2) - rad), 0.0f, 1.0f);
-                if (cov > 0.002f) blend_pixel(c, ix, iy, ink, (uint8_t)(cov * 230.0f + 0.5f));
+                if (cov > 0.002f) blend_pixel(c, ix, iy, ink, (uint8_t)(cov * (float)line_a + 0.5f));
             }
         }
     }
-    fill_circle_aa(c, px[n - 1], py[n - 1], 4, ink, 255);
+    fill_circle_aa(c, px[SAMPLES - 1], py[SAMPLES - 1], 4.0f, ink, trace_alpha);
 }
 
 static void draw_light_map(Canvas *c, const IrCamera *cam) {
@@ -823,19 +871,12 @@ static const char *pulse_status(const IrCamera *cam, const HeartReading *h) {
         return heart_message(h->status);
     switch (cam->quality) {
     case IR_CLIPPED: return "Too bright - shift your fingertip";
-    case IR_DARK: return "Too dark - check finger position";
+    case IR_DARK: return "Cover IR window - check finger position";
     case IR_SLOW: return "Too few frames for a pulse";
     case IR_FLAT: return "No change in IR light";
     case IR_MOTION: return "Cover the window and hold still";
     default: return heart_message(h->status);
     }
-}
-
-static uint64_t scan_window_ms(const IrCamera *cam) {
-    uint64_t setup = cam->started_ms - cam->session_ms;
-    if (setup >= IR_SESSION_LIMIT_MS) return 1;
-    uint64_t available = IR_SESSION_LIMIT_MS - setup;
-    return available < HR_TIMEOUT_MS ? available : HR_TIMEOUT_MS;
 }
 
 static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
@@ -874,7 +915,12 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         else if (zone == HR_ZONE_ABOVE) tone = COL_AMBER;
     }
     ui_font_draw_centered(c, cx, 252, status_line, 19, UI_FONT_SEMIBOLD, tone, 255, false);
-    draw_ir_trace(c, h);
+    uint8_t trace_a = 180;
+    if (cam && cam->running)
+        trace_a = (uint8_t)(clampf(anim ? anim->pulse.value : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
+    else if (h->status == HR_OK) trace_a = 255;
+    else if (h->status == HR_IDLE) trace_a = 115;
+    draw_pulse_wave(c, 698, 296, 520, 128, h, cam, 255, trace_a);
     if (h->error) snprintf(text, sizeof(text), "IR error 0x%08X  *  %u frames", (unsigned)h->error, h->samples);
     else if (h->samples && cam) {
         char fps[20] = "-- fps";
@@ -886,12 +932,8 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
     ui_font_draw(c, 698, 438, text, 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, 398, false);
     if (cam && cam->running && h->samples) {
         uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
-        uint64_t window = scan_window_ms(cam);
-        if (elapsed > window) elapsed = window;
-        snprintf(text, sizeof(text), "%us / %us", (unsigned)(elapsed / 1000), (unsigned)((window + 999) / 1000));
+        snprintf(text, sizeof(text), "Live %us", (unsigned)(elapsed / 1000));
         ui_font_draw(c, 1126, 438, text, 16, UI_FONT_BOLD, COL_SKY, 255, 95, true);
-        fill_rect(c, 698, 467, 520, 4, COL_INSET, 255);
-        fill_rect(c, 698, 467, (int)(520 * elapsed / window), 4, COL_TEAL, 255);
     }
     const char *help = "Rest your thumb lightly over the dark window at the bottom of the right Joy-Con and hold still.";
     if (h->status == HR_OK)
@@ -908,10 +950,10 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         if (cam->quality == IR_CLIPPED || cam->quality == IR_FLAT)
             help = "Ease off the window and shift your thumb slightly. Amber blocks indicate very bright areas. Hold still once the level varies.";
         else if (cam->quality == IR_DARK)
-            help = "Center the pad of your thumb over the window. Check that the light map changes when you lift it, then hold still.";
+            help = "Place the pad of your thumb lightly over the window. The flatline will start beating until BPM is locked.";
         else if (cam->quality == IR_SLOW)
             help = "The camera is updating too slowly. Press A to retry.";
-        else help = "Keep your thumb still with light contact. The graph shows four seconds of filtered IR changes. Only a steady pattern gives BPM.";
+        else help = "Keep your thumb still with light contact. Checks run continuously until a steady heartbeat pattern locks your BPM.";
     }
     ui_font_draw_wrapped(c, 698, 489, 515, 3, 23, help, 17, UI_FONT_REGULAR, COL_WHITE, 245, false);
     if (cam && cam->running) {
@@ -1130,11 +1172,15 @@ static unsigned ride_controls(const WorkoutState *w, RideControl controls[5]) {
     return n;
 }
 
-static void draw_ride_pulse(Canvas *c, const UiViewModel *vm) {
+static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
     const WorkoutState *w = vm->workout;
     const RidePulse *p = &w->pulse;
     const IrCamera *cam = vm->camera;
     bool fresh = pulse_current(p, w->total_active_ms);
+    float pulse_vis = anim ? clampf(anim->pulse.value, 0.0f, 1.0f) : 0.0f;
+    uint8_t text_a = (uint8_t)((1.0f - pulse_vis) * 255.0f + 0.5f);
+    uint8_t wave_a = (uint8_t)(pulse_vis * 255.0f + 0.5f);
+
     char bpm[40] = "-- BPM", kcal[48] = "-- kcal", detail[72] = "Waiting for a reading";
     if (fresh) snprintf(bpm, sizeof(bpm), "%u BPM", (unsigned)p->bpm);
     else if (p->readings) snprintf(bpm, sizeof(bpm), "Stale reading");
@@ -1143,27 +1189,51 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm) {
         snprintf(detail, sizeof(detail), "%u avg  *  %u peak BPM",
                  (unsigned)ps.mean_bpm, (unsigned)ps.peak_bpm);
     }
-    ui_font_draw_centered(c, 220, 74, bpm, 32, UI_FONT_BOLD, COL_WHITE, 255, true);
-    ui_font_draw_centered(c, 220, 116, detail, 17, UI_FONT_SEMIBOLD, COL_WHITE, 210, false);
-    HeartZoneRange z2;
-    if (heart_zone2_range(&w->settings.profile, &z2)) {
-        char ztext[44];
-        Rgb zcol = COL_MUTED;
-        if (fresh) {
-            HeartZone zone = heart_zone2_classify(&w->settings.profile, p->bpm);
-            snprintf(ztext, sizeof(ztext), "%s (%u-%u)", heart_zone2_label(zone),
-                     (unsigned)z2.low_bpm, (unsigned)z2.high_bpm);
-            if (zone == HR_ZONE_TARGET) zcol = COL_GREEN_LIGHT;
-            else if (zone == HR_ZONE_BELOW) zcol = COL_SKY;
-            else if (zone == HR_ZONE_ABOVE) zcol = COL_AMBER;
-        } else {
-            snprintf(ztext, sizeof(ztext), "Zone 2: %u-%u BPM",
-                     (unsigned)z2.low_bpm, (unsigned)z2.high_bpm);
+    if (text_a > 2) {
+        ui_font_draw_centered(c, 220, 74, bpm, 32, UI_FONT_BOLD, COL_WHITE, text_a, true);
+        ui_font_draw_centered(c, 220, 116, detail, 17, UI_FONT_SEMIBOLD, COL_WHITE,
+                              scale_alpha(210, text_a), false);
+        HeartZoneRange z2;
+        if (heart_zone2_range(&w->settings.profile, &z2)) {
+            char ztext[44];
+            Rgb zcol = COL_MUTED;
+            if (fresh) {
+                HeartZone zone = heart_zone2_classify(&w->settings.profile, p->bpm);
+                snprintf(ztext, sizeof(ztext), "%s (%u-%u)", heart_zone2_label(zone),
+                         (unsigned)z2.low_bpm, (unsigned)z2.high_bpm);
+                if (zone == HR_ZONE_TARGET) zcol = COL_GREEN_LIGHT;
+                else if (zone == HR_ZONE_BELOW) zcol = COL_SKY;
+                else if (zone == HR_ZONE_ABOVE) zcol = COL_AMBER;
+            } else {
+                snprintf(ztext, sizeof(ztext), "Zone 2: %u-%u BPM",
+                         (unsigned)z2.low_bpm, (unsigned)z2.high_bpm);
+            }
+            int zw = ui_font_measure(ztext, 15, UI_FONT_SEMIBOLD, false) + 22;
+            fill_round_rect(c, 220 - zw / 2, 141, zw, 26, 13, COL_BLACK, scale_alpha(90, text_a));
+            ui_font_draw_centered(c, 220, 147, ztext, 15, UI_FONT_SEMIBOLD, zcol, text_a, false);
         }
-        int zw = ui_font_measure(ztext, 15, UI_FONT_SEMIBOLD, false) + 22;
-        fill_round_rect(c, 220 - zw / 2, 141, zw, 26, 13, COL_BLACK, 90);
-        ui_font_draw_centered(c, 220, 147, ztext, 15, UI_FONT_SEMIBOLD, zcol, 255, false);
     }
+    if (wave_a > 2) {
+        const HeartReading *hr = cam ? &cam->reading : NULL;
+        draw_pulse_wave(c, 44, 66, 352, 84, hr, cam, wave_a, wave_a);
+        const char *cap = "Place finger on IR window";
+        Rgb cap_col = COL_SKY;
+        if (cam && !cam->running && hr->status == HR_OK) {
+            cap = "Pulse detected!";
+            cap_col = COL_GREEN_LIGHT;
+        } else if (cam && cam->running && hr->samples) {
+            if (cam->quality == IR_DARK) { cap = "Place finger on IR window"; cap_col = COL_SKY; }
+            else if (cam->quality == IR_CLIPPED) { cap = "Too bright - ease finger"; cap_col = COL_AMBER; }
+            else if (cam->quality == IR_FLAT) { cap = "Hold steady - no pulse yet"; cap_col = COL_AMBER; }
+            else if (cam->quality == IR_MOTION) { cap = "Hold still to measure"; cap_col = COL_AMBER; }
+            else if (cam->quality == IR_SLOW) { cap = "Slow IR frames..."; cap_col = COL_AMBER; }
+            else if (hr->status == HR_STEADY) { cap = "Locking BPM..."; cap_col = COL_GREEN_LIGHT; }
+            else { cap = "Reading heartbeat..."; cap_col = COL_TEAL; }
+        }
+        ui_font_draw_centered(c, 220, 156, cap, 15, UI_FONT_SEMIBOLD, cap_col,
+                              scale_alpha(240, wave_a), false);
+    }
+
     if (p->covered_ms) snprintf(kcal, sizeof(kcal), "%.1f kcal", p->kcal);
     const char *rate = "Estimate paused";
     if (!calories_ready(&w->settings.profile)) rate = "Complete profile for kcal";
@@ -1179,11 +1249,8 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm) {
     if (reading && !cam->reading.samples) {
         snprintf(line, sizeof(line), "%s  *  Skip (ZL)", heart_message(cam->reading.status));
     } else if (reading) {
-        uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
-        uint64_t window = scan_window_ms(cam);
-        unsigned left = elapsed < window ? (unsigned)((window - elapsed + 999) / 1000) : 0;
-        snprintf(line, sizeof(line), "Right Joy-Con IR  *  %s  *  %us left  *  Skip (ZL)",
-                 pulse_status(cam, &cam->reading), left);
+        snprintf(line, sizeof(line), "Right Joy-Con IR  *  %s  *  Skip (ZL)",
+                 pulse_status(cam, &cam->reading));
     } else {
         unsigned next = p->next_ms > w->total_active_ms ? (unsigned)((p->next_ms - w->total_active_ms + 999) / 1000) : 0;
         snprintf(line, sizeof(line), "%s  *  Next check in %us  *  Check now (ZL)",
@@ -1208,7 +1275,7 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
                               "Undo Skip (-)", 16, UI_FONT_SEMIBOLD, COL_AMBER, 255, false);
     }
     draw_battery(c, c->w - 32, 30, vm);
-    if (w->settings.profile.enabled) draw_ride_pulse(c, vm);
+    if (w->settings.profile.enabled) draw_ride_pulse(c, vm, anim);
 
     char text[160], rem_str[24];
     ui_font_draw_centered(c, 640, 39, "TOTAL ACTIVE TIME", 19, UI_FONT_SEMIBOLD, COL_WHITE, 210, false);
@@ -1665,10 +1732,9 @@ static uint64_t ui_view_hash(const UiViewModel *vm) {
         h = hash_u64(h, cam->clipped_pct);
         h = hash_u64(h, (uint64_t)hr->status | ((uint64_t)hr->bpm << 8) | ((uint64_t)hr->samples << 24));
         h = hash_u64(h, hr->error);
-        if (cam->running && hr->samples) {
-            uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0ULL;
-            uint64_t win = scan_window_ms(cam);
-            h = hash_u64(h, elapsed * 520ULL / win);
+        if (cam->running && hr->samples && w->screen == SCREEN_HEARTBEAT) {
+            uint64_t elapsed_sec = vm->now_ms >= cam->started_ms ? (vm->now_ms - cam->started_ms) / 1000ULL : 0ULL;
+            h = hash_u64(h, elapsed_sec);
         }
     }
     return h;

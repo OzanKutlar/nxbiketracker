@@ -592,14 +592,43 @@ static void test_motion(void) {
     vm.now_ms = 0;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(anim.scroll.value == 1 && !anim.busy);
-    // Render Heartbeat screen with populated waveform to exercise single-pass AA trace
-    IrCamera cam = {.running = true, .selected = true, .mode = IR_IMAGE, .fps = 25};
-    for (unsigned t = 0; t < 4000; t += 40) {
-        float v = 100.0f + ((t % 800) < 400 ? 1.2f : -1.2f);
+    // Verify smooth pulse waveform fade-in (flatline -> wave) and fade-out (-> BPM text) on Tracker
+    IrCamera cam = {.running = true, .selected = true, .mode = IR_IMAGE, .fps = 25, .quality = IR_DARK};
+    w.settings.profile = (PulseProfile){.enabled = true, .formula = FORMULA_MALE, .age = 34, .kg = 76};
+    assert(workout_start(&w, 100));
+    vm.camera = &cam;
+    vm.now_ms = 100;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.pulse.value == 0.0f && anim.pulse.target == 1.0f);
+    vm.now_ms = 475;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.pulse.value > 0.45f && anim.pulse.value < 0.55f);
+    vm.now_ms = 860;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.pulse.value == 1.0f);
+
+    cam.quality = IR_VARYING;
+    for (unsigned t = 0; t < 12000; t += 40) {
+        float v = 100.0f + ((t % 520) < 260 ? 1.2f : -1.2f);
         heart_feed(&cam.reading, t, v);
     }
+    cam.running = false;
+    cam.reading.status = HR_OK;
+    cam.reading.bpm = 115;
+    pulse_record(&w.pulse, &w.settings.profile, 115, 10000);
+    vm.now_ms = 1000;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.pulse.target == 0.0f);
+    vm.now_ms = 1325;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.pulse.value > 0.45f && anim.pulse.value < 0.55f);
+    vm.now_ms = 1700;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.pulse.value == 0.0f);
+
+    // Render Heartbeat screen with populated waveform to exercise single-pass AA trace
+    cam.running = true;
     w.screen = SCREEN_HEARTBEAT;
-    vm.camera = &cam;
     vm.now_ms = 4000;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     for (int y = 0; y < UI_HEIGHT; ++y)

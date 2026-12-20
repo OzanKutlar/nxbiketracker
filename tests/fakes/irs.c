@@ -107,6 +107,10 @@ Result irsGetImageTransferProcessorState(IrsIrCameraHandle handle, void *buffer,
         level = (fake_ir_exposure <= 50000 && fake_ir_gain == 1) ? 2.0f : light();
     if (fake_ir_mode == FAKE_ADAPT_BRIGHT)
         level = fake_ir_exposure >= 50000 ? 255.0f : light();
+    if (fake_ir_mode == FAKE_DELAYED_FINGER) {
+        if (clock_ms() < 18000) level = 0.0f;
+        else level = fake_ir_exposure > 50000 ? 255.0f : light();
+    }
     if (fake_ir_mode == FAKE_EDGE_CLIP) {
         u8 *px = (u8 *)buffer;
         unsigned inner_n = 16 * 11;

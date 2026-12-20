@@ -4,7 +4,7 @@
 enum {
     DISCOVERY_MS = 1500, PROBE_MS = 100, STARTUP_MS = 3000, STALL_MS = 2000,
     QUALITY_MS = 500, IR_PIXELS = 20 * 15, IR_WORK_SIZE = 0x100000,
-    IR_EXPOSURE_DEFAULT = 1, IR_EXPOSURE_COUNT = 4, IR_MAX_ADJUSTMENTS = 3,
+    IR_EXPOSURE_DEFAULT = 1, IR_EXPOSURE_COUNT = 4, IR_MAX_REVERSALS = 3,
 };
 
 typedef struct {
@@ -91,7 +91,7 @@ static void reset_stream(IrCamera *cam, uint64_t now) {
     cam->last_frame = 0;
     cam->last_error = 0;
     cam->quality = IR_SETTLING;
-    cam->bad_streak = 0;
+    cam->bad_streak = cam->good_streak = 0;
     cam->fps = cam->window_frames = cam->clipped_pct = 0;
     memset(cam->grid, 0, sizeof(cam->grid));
 }
@@ -192,6 +192,13 @@ static bool read_image(IrCamera *cam, float *level) {
 
 // Evaluate fresh frames every 500 ms for fast recovery from transient motion.
 static void check_light(IrCamera *cam, uint64_t now, float value) {
+    // Reset quality window right away when a finger lands from dark or clipped states.
+    if ((cam->quality == IR_DARK && value >= 5.0f) ||
+            (cam->quality == IR_CLIPPED && value < 235.0f)) {
+        cam->window_frames = 0;
+        cam->quality = IR_SETTLING;
+        cam->bad_streak = 0;
+    }
     if (!cam->window_frames) {
         cam->window_ms = now;
         cam->low = cam->high = value;
@@ -212,16 +219,30 @@ static void check_light(IrCamera *cam, uint64_t now, float value) {
     else if (cam->fps < 8) cam->quality = IR_SLOW;
     else if (cam->high - cam->low > 0.16f * cam->high) cam->quality = IR_MOTION;
     else cam->quality = IR_VARYING;
-    if (cam->quality == IR_DARK || cam->quality == IR_CLIPPED) cam->bad_streak++;
-    else cam->bad_streak = 0;
+    if (cam->quality == IR_VARYING) {
+        cam->bad_streak = 0;
+        if (cam->good_streak < 255) cam->good_streak++;
+        if (cam->good_streak >= 4) {
+            cam->reversals = 0;
+            cam->last_adapt_dir = 0;
+        }
+    } else if (cam->quality == IR_DARK || cam->quality == IR_CLIPPED) {
+        cam->bad_streak++;
+        cam->good_streak = 0;
+    } else {
+        cam->bad_streak = cam->good_streak = 0;
+    }
 }
 
 static bool adapt_exposure(IrCamera *cam, uint64_t now, int dir) {
-    if (cam->adjustments >= IR_MAX_ADJUSTMENTS) return false;
-    if (now - cam->session_ms + 6000ULL >= IR_SESSION_LIMIT_MS) return false;
+    if (cam->last_adapt_dir != 0 && cam->last_adapt_dir != dir) {
+        if (cam->reversals >= IR_MAX_REVERSALS) return false;
+        cam->reversals++;
+    }
     int next = (int)cam->exposure_idx + dir;
     if (next < 0 || next >= IR_EXPOSURE_COUNT) return false;
     cam->exposure_idx = (uint8_t)next;
+    cam->last_adapt_dir = (int8_t)dir;
     cam->adjustments++;
     begin_image(cam, now);
     return true;
@@ -230,16 +251,12 @@ static bool adapt_exposure(IrCamera *cam, uint64_t now, int dir) {
 void ir_poll(IrCamera *cam, uint64_t now) {
     if (!cam || !cam->running) return;
     HeartReading *h = &cam->reading;
-    if (now < cam->started_ms || now < cam->mode_ms ||
-        now - cam->session_ms >= IR_SESSION_LIMIT_MS || now - cam->started_ms >= HR_TIMEOUT_MS) {
-        finish(cam, HR_TIMEOUT, 0);
-        return;
-    }
+    if (now < cam->started_ms || now < cam->mode_ms) return;
     if (cam->mode == IR_DISCOVERY) { discover(cam, now); return; }
     float level = 0;
     bool fresh = read_image(cam, &level);
     if (fresh && level >= 0 && level <= 65535) {
-        if (!h->samples) cam->started_ms = now; // Give the detector a full measurement window.
+        if (!h->samples) cam->started_ms = now;
         cam->last_error = 0;
         check_light(cam, now, level);
         if (cam->bad_streak >= 2) {
@@ -253,7 +270,7 @@ void ir_poll(IrCamera *cam, uint64_t now) {
         heart_feed(h, now, invalid ? 0 : level);
         if (invalid) {
             h->raw = level;
-            h->head = h->count = 0;
+            h->head = h->count = h->confirmations = h->since_check = h->candidate = 0;
             h->status = HR_WAIT;
         }
         if (h->status == HR_OK) finish(cam, HR_OK, 0);

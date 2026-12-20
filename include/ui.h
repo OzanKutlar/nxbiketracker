@@ -113,7 +113,7 @@ typedef struct {
     bool initialized, busy;
     WorkoutScreen screen;
     uint64_t last_ms;
-    UiTransition red, green, blue, tab, events, sound, haptics, scroll, progress;
+    UiTransition red, green, blue, tab, events, sound, haptics, scroll, progress, pulse;
     UiTransition focus[SETUP_FOCUS_COUNT], preset[4];
     UiPreviewCache preview_cache;
 } UiAnimator;
