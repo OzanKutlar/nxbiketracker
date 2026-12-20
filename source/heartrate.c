@@ -2,7 +2,7 @@
 #include <string.h>
 
 enum {
-    MARGIN = 16,
+    MARGIN = 12,
     N = HR_WINDOW - 2 * MARGIN,
     MAX_LAG = 38,
     CORR_LIMIT = 3 * MAX_LAG + 10,

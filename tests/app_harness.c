@@ -245,9 +245,9 @@ u64 padGetButtonsDown(const PadState *pad) {
         if (step == 5) return HidNpadButton_Minus; // Undo skip -> back to Warm-up
     }
     if (is("swkbd-edit-and-list-paging")) {
-        if (step == 2) return HidNpadButton_A;     // Add event via swkbd (8 -> 9)
-        if (step == 6) return HidNpadButton_R;     // Page down
-        if (step == 7) return HidNpadButton_L;     // Page up
+        if (step == 2) return HidNpadButton_A;     // Add event via swkbd (8 -> 9, auto-scrolls to 3)
+        if (step == 6) return HidNpadButton_L;     // Page up (2 -> 0)
+        if (step == 7) return HidNpadButton_R;     // Page down (0 -> 2)
         if (step == 8) return HidNpadButton_B;     // Back to Setup
     }
     return 0;
@@ -509,11 +509,14 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
             assert(f == NULL);
         }
         if (is("swkbd-edit-and-list-paging")) {
-            if (step == 2) assert(w->event_pool.count == 9);
-            if (step == 3) assert(strcmp(w->event_pool.items[0], "Edited Stretch - 45 sec") == 0);
-            if (step == 5) assert(w->event_pool.count == 8);
-            if (step == 6) assert(vm->events_scroll == 2);
-            if (step == 7) assert(vm->events_scroll == 0);
+            if (step == 2) {
+                assert(w->event_pool.count == 9 && vm->events_scroll == 3);
+                assert(strcmp(w->event_pool.items[8], "Plank - 1.5 min") == 0);
+            }
+            if (step == 3) assert(strcmp(w->event_pool.items[3], "Edited Stretch - 45 sec") == 0);
+            if (step == 5) assert(w->event_pool.count == 8 && vm->events_scroll == 2);
+            if (step == 6) assert(vm->events_scroll == 0);
+            if (step == 7) assert(vm->events_scroll == 2);
         }
         if (is("haptics-and-undo-skip")) {
             if (step == 3) assert(w->phase_index == 1 && w->can_undo_skip);
