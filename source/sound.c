@@ -5,7 +5,7 @@
 #include <string.h>
 
 enum {
-    SOUND_MAX_CHANNELS = 2,
+    SOUND_MAX_CHANNELS = 6,
     CUE_SLOTS = WORKOUT_CUE_COUNT - 1,
     CUE_BYTES_MAX = SOUND_SYNTH_MAX_FRAMES * SOUND_MAX_CHANNELS * (int)sizeof(int16_t),
     CUE_BUFFER_SIZE = (CUE_BYTES_MAX + 0xFFF) & ~0xFFF,
@@ -35,7 +35,10 @@ static void expand_channels(int16_t *samples, size_t frames, unsigned channels) 
     if (channels < 2u) return;
     for (size_t n = frames; n > 0; n--) {
         int16_t s = samples[n - 1];
-        for (unsigned c = 0; c < channels; c++) samples[(n - 1) * channels + c] = s;
+        size_t base = (n - 1) * channels;
+        samples[base] = s;
+        samples[base + 1] = s;
+        for (unsigned c = 2u; c < channels; c++) samples[base + c] = 0;
     }
 }
 

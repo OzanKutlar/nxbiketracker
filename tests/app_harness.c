@@ -39,7 +39,11 @@ u64 armTicksToNs(u64 ticks) { return ticks; }
 void armDCacheFlush(void *buffer, size_t size) { assert(buffer && size > 0); }
 Result svcSleepThread(s64 nanoseconds) { assert(nanoseconds > 0); return 0; }
 
-int appletGetFocusState(void) { return AppletFocusState_InFocus; }
+int appletGetFocusState(void) {
+    if (is("focus-loss-and-plus-guard") && (step == 5 || step == 6))
+        return AppletFocusState_Background;
+    return AppletFocusState_InFocus;
+}
 Result appletSetAutoSleepDisabled(bool disabled) {
     auto_sleep_disabled = disabled;
     if (disabled) auto_sleep_disable_calls++;
@@ -101,9 +105,23 @@ bool appletMainLoop(void) {
         now_ns += 500000000ULL;
         return step < 10;
     }
-    if (is("audio-error-silent")) {
+    if (is("audio-error-silent") || is("audio-surround-6ch")) {
         now_ns += 500000000ULL;
         return step < 8;
+    }
+    if (is("focus-loss-and-plus-guard")) {
+        if (step == 3) now_ns += 6000000000ULL;
+        else if (step == 6) now_ns += 600000000000ULL;
+        else now_ns += 500000000ULL;
+        return step < 14;
+    }
+    if (is("touch-screenoff-and-stop-pulse")) {
+        now_ns += 50000000ULL;
+        return step < 8;
+    }
+    if (is("debounced-setup-save")) {
+        now_ns += (step == 6) ? 600000000ULL : 100000000ULL;
+        return step < 7;
     }
     now_ns += 250000000ULL;
     return step < 8;
@@ -178,9 +196,20 @@ u64 padGetButtonsDown(const PadState *pad) {
         if (step == 4) return HidNpadButton_X; // Screen Off
         if (step == 6) return HidNpadButton_B; // Any button wakes screen without triggering End
     }
-    if (is("audio-error-silent")) {
+    if (is("audio-error-silent") || is("audio-surround-6ch")) {
         if (step == 2) return HidNpadButton_A; // Start Ride
         if (step == 4) return HidNpadButton_R; // Skip phase
+    }
+    if (is("focus-loss-and-plus-guard")) {
+        if (step == 2) return HidNpadButton_A; // Start Ride
+        if (step == 8) return HidNpadButton_A; // Resume after auto-pause
+        if (step == 9 || step == 10) return HidNpadButton_Plus; // Guarded + confirm exit
+    }
+    if (is("touch-screenoff-and-stop-pulse")) {
+        if (step == 2) return HidNpadButton_A; // Start IR test
+        if (step == 4) return HidNpadButton_B; // Back to Setup
+        if (step == 5) return HidNpadButton_ZR; // Start Ride
+        if (step == 7) return HidNpadButton_A; // Wake screen without pausing
     }
     return 0;
 }
@@ -216,6 +245,14 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
         if (step == 1) return emit_touch(states, count, 880, 452);
         if (step == 3) return emit_touch(states, count, 590, 186);
         if (step == 5) return emit_touch(states, count, 1100, 600);
+    }
+    if (is("touch-screenoff-and-stop-pulse")) {
+        if (step == 1) return emit_touch(states, count, 880, 452); // Open Heartbeat
+        if (step == 3) return emit_touch(states, count, 800, 600); // Tap Stop test
+        if (step == 6) return emit_touch(states, count, 80, 35);   // Tap Screen Off pill
+    }
+    if (is("debounced-setup-save")) {
+        if (step == 2 || step == 4) return emit_touch(states, count, 590, 240); // Tap main_min +
     }
     if (is("touch-setup-and-tracker")) {
         if (step == 2) return emit_touch(states, count, 420, 110);  // Tap Intervals tab
@@ -300,14 +337,29 @@ void audoutExit(void) { assert(audio_active && !audio_started); audio_active = f
 Result audoutStartAudioOut(void) { assert(audio_active && !audio_started); audio_started = true; audio_starts++; return 0; }
 Result audoutStopAudioOut(void) { assert(audio_started); audio_started = false; audio_stops++; return 0; }
 u32 audoutGetSampleRate(void) { assert(audio_active); return 48000; }
-u32 audoutGetChannelCount(void) { assert(audio_active); return 2; }
+u32 audoutGetChannelCount(void) { assert(audio_active); return is("audio-surround-6ch") ? 6u : 2u; }
 PcmFormat audoutGetPcmFormat(void) { assert(audio_active); return PcmFormat_Int16; }
 
 Result audoutAppendAudioOutBuffer(AudioOutBuffer *buffer) {
     assert(audio_started && buffer && buffer->buffer);
     assert((uintptr_t)buffer->buffer % 0x1000 == 0 && buffer->buffer_size % 0x1000 == 0);
     assert(audio_queued < MAX_AUDIO_QUEUE);
-    unsigned frames_n = (unsigned)(buffer->data_size / (2 * sizeof(int16_t)));
+    unsigned ch = audoutGetChannelCount();
+    unsigned frames_n = (unsigned)(buffer->data_size / (ch * sizeof(int16_t)));
+    assert(buffer->data_size == (u64)frames_n * ch * sizeof(int16_t));
+    if (ch > 2u) {
+        const int16_t *pcm = (const int16_t *)buffer->buffer;
+        int peak = 0;
+        for (unsigned f = 0; f < frames_n; f++) {
+            int16_t fl = pcm[f * ch];
+            int16_t fr = pcm[f * ch + 1];
+            assert(fl == fr);
+            int mag = fl < 0 ? -(int)fl : (int)fl;
+            if (mag > peak) peak = mag;
+            for (unsigned c = 2u; c < ch; c++) assert(pcm[f * ch + c] == 0);
+        }
+        assert(peak >= 10000);
+    }
     char tag = '?';
     if (frames_n == 48000u * 350u / 1000u) tag = 'D';      // Ding
     else if (frames_n == 48000u * 160u / 1000u) tag = 'T'; // Soft tick
@@ -355,6 +407,24 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
         if (is("pulse-success") && w->screen == SCREEN_SUMMARY) {
             assert(w->history.count == 1 && w->history.items[0].pulse.readings == 1);
             assert(w->history.items[0].pulse.kcal_tenths > 0);
+        }
+        if (is("focus-loss-and-plus-guard")) {
+            if (step == 7) assert(w->is_paused && w->total_active_ms == 6500ULL);
+            if (step == 9) assert(w->screen == SCREEN_TRACKER && w->is_running);
+        }
+        if (is("debounced-setup-save")) {
+            if (step == 4) {
+                FILE *f = fopen("test_data/settings.ini", "rb");
+                assert(f == NULL);
+            }
+            if (step == 6) {
+                FILE *f = fopen("test_data/settings.ini", "rb");
+                assert(f != NULL);
+                char buf[256] = {0};
+                size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+                fclose(f);
+                assert(n > 0 && strstr(buf, "main_min=47") != NULL);
+            }
         }
         printf("UI scr=%d mode=%d main=%u run=%d pause=%d evt=%d endc=%d snd=%d ph=%u/%u ptype=%d act=%llu prem=%llu qdone=%u qtmr=%u hist=%u nat=%d starts=%u ir=%d checks=%u hash=%08x\n",
                (int)w->screen, (int)w->settings.mode, (unsigned)w->settings.main_min,
@@ -449,10 +519,12 @@ static void test_ui_targets(void) {
     assert(ui_hit_test(&vm, 800, 450, NULL) == UI_HIT_HEARTBEAT);
     w.settings.events_enabled = true;
     assert(workout_start(&w, 0));
+    assert(ui_hit_test(&vm, 80, 35, NULL) == UI_HIT_TRACKER_SCREEN_OFF);
     assert(ui_hit_test(&vm, 580, 545, NULL) == UI_HIT_TRACKER_SKIP);
     workout_skip_phase(&w, 0, 0);
     assert(ui_hit_test(&vm, 580, 545, NULL) == UI_HIT_TRACKER_EVENT);
     workout_open_event(&w, 1);
+    assert(ui_hit_test(&vm, 80, 35, NULL) == UI_HIT_NONE);
     assert(ui_hit_test(&vm, 1100, 545, NULL) == UI_HIT_NONE);
     assert(ui_hit_test(&vm, 640, 470, NULL) == UI_HIT_QUEST_PRESET_45);
     w.screen = SCREEN_HISTORY;
@@ -463,6 +535,13 @@ static void test_ui_targets(void) {
     assert(ui_hit_test(&vm, 80, 600, NULL) == UI_HIT_TEST_PULSE);
     assert(ui_hit_test(&vm, 580, 600, NULL) == UI_HIT_TEST_PULSE);
     assert(ui_hit_test(&vm, 1100, 600, NULL) == UI_HIT_SUBVIEW_BACK);
+    assert(ui_hit_test(&vm, 150, 185, &row) == UI_HIT_PROFILE_PLUS && row == PROFILE_CHECKS);
+    assert(ui_hit_test(&vm, 500, 245, &row) == UI_HIT_PROFILE_PLUS && row == PROFILE_FORMULA);
+    assert(ui_hit_test(&vm, 800, 600, NULL) == UI_HIT_NONE);
+    IrCamera cam = {.running = true};
+    vm.camera = &cam;
+    assert(ui_hit_test(&vm, 800, 600, NULL) == UI_HIT_STOP_PULSE);
+    vm.camera = NULL;
     w.screen = SCREEN_SUMMARY;
     w.completed_event_count = 8;
     assert(ui_list_stride(&w, 600, 425) > 0 && !ui_list_stride(&w, 600, 585));
@@ -482,8 +561,18 @@ int main(int argc, char **argv) {
     assert(!auto_sleep_disabled);
     if (is("pulse-success")) assert(fake_ir_starts == 1);
     assert(frames > 0);
-    if (is("screen-off-wake")) assert(backlight_off_calls == 1 && backlight_on_calls == 1);
+    if (is("screen-off-wake") || is("touch-screenoff-and-stop-pulse"))
+        assert(backlight_off_calls == 1 && backlight_on_calls == 1);
     if (is("setup-start-complete")) assert(auto_sleep_disable_calls == 1 && auto_sleep_enable_calls == 1);
+    if (is("focus-loss-and-plus-guard")) {
+        assert(step == 10);
+        FILE *f = fopen("test_data/history.csv", "rb");
+        assert(f != NULL);
+        char buf[256] = {0};
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        assert(n > 0 && strstr(buf, "version=2") != NULL && strstr(buf, ",0,7,0,0,") != NULL);
+    }
     printf("CUES n=%u seq=%s\n", cue_count, cue_log);
     putchar('\x1e');
     return rc;

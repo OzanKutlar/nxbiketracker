@@ -28,6 +28,7 @@ enum {
     RROW_X = 688, RROW_W = 540, RROW_Y0 = 96, RROW_H = 56, RROW_DY = 67,
     TIP_X = 688, TIP_Y = 496, TIP_W = 540, TIP_H = 54,
     HEART_ROW_Y = 166, HEART_ROW_DY = 58, HEART_BAR_Y = 590, HEART_BAR_H = 54,
+    HEART_STOP_X = 698, HEART_STOP_W = 276,
 
     // Sub-views
     SUB_X = 36, SUB_Y = 76, SUB_W = 1208, SUB_H = 572,
@@ -40,6 +41,7 @@ enum {
 
     // Tracker controls
     TRK_BTN_Y = 508, TRK_BTN_H = 64,
+    TRK_SCROFF_X = 32, TRK_SCROFF_Y = 22, TRK_SCROFF_W = 132, TRK_SCROFF_H = 36,
 
     // Side-Quest modal
     Q_CARD_X = 190, Q_CARD_Y = 62, Q_CARD_W = 900, Q_CARD_H = 586,
@@ -447,6 +449,8 @@ static void draw_footer(Canvas *c, const UiViewModel *vm) {
         ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 480, false);
     } else if (w->screen == SCREEN_HEARTBEAT) {
         bx = draw_button_hint(c, bx, y + 15, "A", "Test / Retry", COL_GREEN_HI);
+        if (vm->camera && vm->camera->running)
+            bx = draw_button_hint(c, bx, y + 15, "X", "Stop", COL_RED);
         (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_SKY);
         const char *hint = "Up/Down to select  *  Left/Right to change";
         ui_font_draw(c, 704, y + 21, hint, 17, UI_FONT_REGULAR, COL_MUTED, 255, 530, false);
@@ -837,7 +841,11 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         else help = "Keep your thumb still with light contact. The graph shows four seconds of filtered IR changes. Only a steady pattern gives BPM.";
     }
     ui_font_draw_wrapped(c, 698, 489, 515, 3, 23, help, 17, UI_FONT_REGULAR, COL_WHITE, 245, false);
-    ui_font_draw(c, 698, 595, "Test readings are discarded.", 16, UI_FONT_REGULAR, COL_DIM, 255, 285, false);
+    if (cam && cam->running) {
+        action(c, HEART_STOP_X, SUB_BTN_Y, HEART_STOP_W, SUB_BTN_H, "Stop test", COL_DANGER, 19);
+    } else {
+        ui_font_draw(c, 698, 595, "Test readings are discarded.", 16, UI_FONT_REGULAR, COL_DIM, 255, 285, false);
+    }
     action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_BTN, 19);
 }
 
@@ -1083,6 +1091,10 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
     const WorkoutState *w = vm->workout;
     const WorkoutPhase *phase = workout_current_phase(w);
     draw_progress_track(c, w, anim->progress.value);
+    fill_round_rect(c, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H, 18, COL_BLACK, 85);
+    stroke_round_rect(c, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H, 18, 1, COL_WHITE, 48);
+    ui_font_draw_centered(c, TRK_SCROFF_X + TRK_SCROFF_W / 2, TRK_SCROFF_Y + 10,
+                          "Screen Off", 17, UI_FONT_SEMIBOLD, COL_WHITE, 235, false);
     draw_battery(c, c->w - 32, 30, vm);
     if (w->settings.profile.enabled) draw_ride_pulse(c, vm);
 
@@ -1131,9 +1143,11 @@ static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
         ui_font_draw_centered(c, b->x + b->width / 2, TRK_BTN_Y + 22, b->label, 20,
                               UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
     }
-    if (w->end_confirm_pending)
-        ui_font_draw_centered(c, 1107, TRK_BTN_Y - 25, "Press B again to end", 16,
-                              UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    if (w->end_confirm_pending && n > 0) {
+        const RideControl *end_btn = &controls[n - 1];
+        ui_font_draw_centered(c, end_btn->x + end_btn->width / 2, TRK_BTN_Y - 25,
+                              "Press B again to end", 16, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    }
 }
 
 static void draw_event_overlay(Canvas *c, const UiViewModel *vm) {
@@ -1306,6 +1320,10 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
     }
     if (w->screen == SCREEN_HEARTBEAT) {
         if (in_rect(x, y, STEP_X, SUB_BTN_Y, STEP_W, SUB_BTN_H)) return UI_HIT_TEST_PULSE;
+        if (vm->camera && vm->camera->running &&
+                in_rect(x, y, HEART_STOP_X, SUB_BTN_Y, HEART_STOP_W, SUB_BTN_H)) {
+            return UI_HIT_STOP_PULSE;
+        }
         if (in_rect(x, y, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H)) return UI_HIT_SUBVIEW_BACK;
         for (unsigned row = 0; row < PROFILE_ROWS; ++row) {
             int ry = HEART_ROW_Y + (int)row * HEART_ROW_DY;
@@ -1313,6 +1331,14 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
                 in_rect(x, y, STEP_PLUS_X, ry, STEP_BTN_W, STEP_H)) {
                 if (arg_out) *arg_out = row;
                 return x >= STEP_PLUS_X ? UI_HIT_PROFILE_PLUS : UI_HIT_PROFILE_MINUS;
+            }
+            if (row == PROFILE_CHECKS && in_rect(x, y, STEP_X, ry, STEP_W, STEP_H)) {
+                if (arg_out) *arg_out = row;
+                return UI_HIT_PROFILE_PLUS;
+            }
+            if (row == PROFILE_FORMULA && in_rect(x, y, STEP_VAL_X, ry, STEP_VAL_W, STEP_H)) {
+                if (arg_out) *arg_out = row;
+                return UI_HIT_PROFILE_PLUS;
             }
         }
         return UI_HIT_NONE;
@@ -1341,6 +1367,8 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
             if (in_rect(x, y, Q_SKIP_X, Q_ACT_Y, Q_SKIP_W, Q_ACT_H)) return UI_HIT_QUEST_SKIP;
             return UI_HIT_NONE;
         }
+        if (in_rect(x, y, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H))
+            return UI_HIT_TRACKER_SCREEN_OFF;
         if (w->settings.profile.enabled && !w->is_paused && in_rect(x, y, 60, HEART_BAR_Y, 1160, HEART_BAR_H))
             return UI_HIT_RIDE_PULSE;
         RideControl controls[5];

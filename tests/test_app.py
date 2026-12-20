@@ -167,3 +167,27 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertEqual(self.cues(frames), "CUES n=0 seq=")
         ui = [f for f in frames if f.startswith("UI ")]
         self.assertTrue(any("scr=3" in f and "ph=1/3" in f for f in ui), ui)
+
+    def test_surround_6ch_audio_renders_cleanly_to_front_lr(self):
+        frames = self.run_scenario("audio-surround-6ch")
+        self.assertEqual(self.cues(frames), "CUES n=1 seq=P")
+
+    def test_focus_loss_autopause_and_plus_exit_guard_save_ride(self):
+        frames = self.run_scenario("focus-loss-and-plus-guard")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertTrue(any("pause=1" in f and "act=6 " in f for f in ui), ui)
+        self.assertIn("scr=3", ui[-1])
+
+    def test_touch_screenoff_pill_and_heartbeat_stop_button(self):
+        frames = self.run_scenario("touch-screenoff-and-stop-pulse")
+        self.assertTrue(any("scr=5" in f and "ir=1" in f for f in frames), frames)
+        self.assertTrue(any("scr=5" in f and "ir=0" in f and "starts=1" in f for f in frames), frames)
+        self.assertTrue(any(f.startswith("BLACK black=1") for f in frames), frames)
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertIn("scr=3", ui[-1])
+        self.assertIn("pause=0", ui[-1])
+
+    def test_setup_stepper_writes_are_debounced_before_saving(self):
+        frames = self.run_scenario("debounced-setup-save")
+        ui = [f for f in frames if f.startswith("UI ")]
+        self.assertIn("main=47", ui[-1])

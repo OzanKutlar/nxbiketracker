@@ -101,6 +101,7 @@ typedef struct {
     bool is_running;
     bool detected;
     uint64_t last_tick_ms;
+    int last_tick_second;
 } QuestTimer;
 
 typedef struct {
@@ -170,6 +171,7 @@ void workout_tick(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
 void workout_toggle_pause(WorkoutState *w, uint64_t now_ms);
 void workout_skip_phase(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
 bool workout_request_end(WorkoutState *w, uint64_t now_ms, uint64_t epoch_sec);
+void workout_save_interrupted(WorkoutState *w, uint64_t epoch_sec);
 void workout_open_event(WorkoutState *w, uint64_t now_ms);
 void workout_reroll_event(WorkoutState *w, uint64_t now_ms);
 void workout_close_event(WorkoutState *w, bool completed, uint64_t now_ms);

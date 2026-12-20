@@ -181,7 +181,7 @@ int main(void) {
     assert(sets == 3 && pcount == 8); // warmup + 3*(slow+fast) + cooldown
     assert(total_ms == 25ULL * 60000ULL);
 
-    // Duration parser for side-quests
+    // Duration parser for side-quests (ranges, decimals, compounds, singular units)
     uint32_t secs = 0;
     bool detected = false;
     workout_parse_quest_duration("Forearm Plank - 30-45 sec", &secs, &detected);
@@ -190,6 +190,22 @@ int main(void) {
     assert(detected && secs == 45);
     workout_parse_quest_duration("Hold squat - 2 min", &secs, &detected);
     assert(detected && secs == 120);
+    workout_parse_quest_duration("Plank - 1.5 min", &secs, &detected);
+    assert(detected && secs == 90);
+    workout_parse_quest_duration("Stretch - 0.5 minutes", &secs, &detected);
+    assert(detected && secs == 30);
+    workout_parse_quest_duration("Plank - 1.5-2 min", &secs, &detected);
+    assert(detected && secs == 90);
+    workout_parse_quest_duration("Wall Sit - 1m 30s", &secs, &detected);
+    assert(detected && secs == 90);
+    workout_parse_quest_duration("Wall Sit - 1 min 30 sec", &secs, &detected);
+    assert(detected && secs == 90);
+    workout_parse_quest_duration("Hold - 1 minute", &secs, &detected);
+    assert(detected && secs == 60);
+    workout_parse_quest_duration("Hold - 45 second stretch", &secs, &detected);
+    assert(detected && secs == 45);
+    workout_parse_quest_duration("Dumbbell Curls - 2.5kg each arm", &secs, &detected);
+    assert(!detected && secs == 30);
     workout_parse_quest_duration("Pushups - 2 sets of 10 reps", &secs, &detected);
     assert(!detected && secs == 30);
 
@@ -217,8 +233,28 @@ int main(void) {
     workout_reroll_event(&w, 11ULL * 60000ULL + 100ULL);
     assert(strcmp(first_evt, w.current_event_text) != 0);
     assert(workout_take_cue(&w) == WORKOUT_CUE_SOFT_TICK);
-    workout_close_event(&w, true, 11ULL * 60000ULL + 500ULL);
+    // Quest mini-timer emits 3-2-1 soft countdown ticks and event chime at 0
+    workout_quest_timer_set_secs(&w, 5u, false);
+    workout_quest_timer_toggle(&w, 11ULL * 60000ULL + 200ULL);
+    workout_tick(&w, 11ULL * 60000ULL + 2500ULL, 1000000ULL); // 2.7s left -> 3s tick
+    assert(workout_take_cue(&w) == WORKOUT_CUE_SOFT_TICK);
+    workout_tick(&w, 11ULL * 60000ULL + 3500ULL, 1000000ULL); // 1.7s left -> 2s tick
+    assert(workout_take_cue(&w) == WORKOUT_CUE_SOFT_TICK);
+    workout_tick(&w, 11ULL * 60000ULL + 4500ULL, 1000000ULL); // 0.7s left -> 1s tick
+    assert(workout_take_cue(&w) == WORKOUT_CUE_SOFT_TICK);
+    workout_tick(&w, 11ULL * 60000ULL + 5500ULL, 1000000ULL); // 0s left -> chime
+    assert(workout_take_cue(&w) == WORKOUT_CUE_EVENT_CHIME);
+    assert(!w.quest_timer.is_running && w.quest_timer.remaining_ms == 0u);
+    workout_close_event(&w, true, 11ULL * 60000ULL + 5600ULL);
     assert(!w.is_event_active && w.completed_event_count == 1);
+
+    // Interrupted ride save records active rides >= 5s and ignores < 5s
+    workout_save_interrupted(&w, 1000100ULL);
+    assert(!w.is_running && w.history.count == 1 && !w.history.items[0].completed_naturally);
+    assert(workout_start(&w, 0));
+    workout_tick(&w, 2000ULL, 1000200ULL);
+    workout_save_interrupted(&w, 1000200ULL);
+    assert(!w.is_running && w.history.count == 1);
 
     // Weekly stats filter out > 7 days
     w.history.count = 2;

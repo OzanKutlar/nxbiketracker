@@ -89,6 +89,7 @@ void workout_init(WorkoutState *w, uint32_t rng_seed) {
     w->rng_state = rng_seed ? rng_seed : 0xA511E9B3u;
     w->quest_timer.default_ms = 30000u;
     w->quest_timer.remaining_ms = 30000u;
+    w->quest_timer.last_tick_second = -1;
 }
 
 const char *workout_phase_label(PhaseType type) {
@@ -285,7 +286,39 @@ static bool word_matches_ci(const char *s, size_t len, const char *target) {
     return true;
 }
 
-// Recognizes: "30-45 sec", "30 sec", "45s", "1 min", "2 minutes".
+static size_t parse_decimal_hundredths(const char *text, size_t len, size_t start, uint32_t *out_hundredths) {
+    size_t j = start;
+    uint32_t whole = 0;
+    while (j < len && is_ascii_digit(text[j])) {
+        if (whole < 10000u) whole = whole * 10u + (uint32_t)(text[j] - '0');
+        j++;
+    }
+    uint32_t frac = 0;
+    if (j + 1 < len && text[j] == '.' && is_ascii_digit(text[j + 1])) {
+        j++;
+        frac = (uint32_t)(text[j++] - '0') * 10u;
+        if (j < len && is_ascii_digit(text[j])) {
+            frac += (uint32_t)(text[j++] - '0');
+            while (j < len && is_ascii_digit(text[j])) j++;
+        }
+    }
+    if (out_hundredths) *out_hundredths = whole * 100u + frac;
+    return j;
+}
+
+static bool is_sec_unit(const char *unit, size_t ulen) {
+    return word_matches_ci(unit, ulen, "sec") || word_matches_ci(unit, ulen, "secs") ||
+           word_matches_ci(unit, ulen, "second") || word_matches_ci(unit, ulen, "seconds") ||
+           word_matches_ci(unit, ulen, "s");
+}
+
+static bool is_min_unit(const char *unit, size_t ulen) {
+    return word_matches_ci(unit, ulen, "min") || word_matches_ci(unit, ulen, "mins") ||
+           word_matches_ci(unit, ulen, "minute") || word_matches_ci(unit, ulen, "minutes") ||
+           word_matches_ci(unit, ulen, "m");
+}
+
+// Recognizes: "30-45 sec", "45s", "1.5 min", "2 minutes", "1m 30s", "1 min 30 sec".
 void workout_parse_quest_duration(const char *text, uint32_t *out_secs, bool *out_detected) {
     if (out_secs) *out_secs = 30u;
     if (out_detected) *out_detected = false;
@@ -298,21 +331,17 @@ void workout_parse_quest_duration(const char *text, uint32_t *out_secs, bool *ou
 
     for (size_t i = 0; i < len; i++) {
         if (!is_ascii_digit(text[i])) continue;
-        uint32_t first_num = 0;
-        size_t j = i;
-        while (j < len && is_ascii_digit(text[j])) {
-            if (first_num < 100000u) first_num = first_num * 10u + (uint32_t)(text[j] - '0');
-            j++;
-        }
-        // Skip optional range like "-45" (ASCII hyphen).
+        if (i > 0 && text[i - 1] == '.') continue;
+        uint32_t first_h = 0;
+        size_t j = parse_decimal_hundredths(text, len, i, &first_h);
+        // Skip optional range like "-45" or "-2.5" (ASCII hyphen).
         size_t k = j;
         while (k < len && text[k] == ' ') k++;
         if (k < len && text[k] == '-') {
             size_t m = k + 1;
             while (m < len && text[m] == ' ') m++;
             if (m < len && is_ascii_digit(text[m])) {
-                while (m < len && is_ascii_digit(text[m])) m++;
-                j = m;
+                j = parse_decimal_hundredths(text, len, m, NULL);
             }
         }
         while (j < len && text[j] == ' ') j++;
@@ -321,16 +350,33 @@ void workout_parse_quest_duration(const char *text, uint32_t *out_secs, bool *ou
         size_t ulen = j - ustart;
         if (ulen > 0) {
             const char *unit = text + ustart;
-            if (word_matches_ci(unit, ulen, "sec") || word_matches_ci(unit, ulen, "secs") ||
-                    word_matches_ci(unit, ulen, "seconds") || word_matches_ci(unit, ulen, "s")) {
-                if (out_secs) *out_secs = clamp_u32(first_num, 5u, 600u);
+            if (is_sec_unit(unit, ulen)) {
+                uint32_t secs = (first_h + 50u) / 100u;
+                if (out_secs) *out_secs = clamp_u32(secs, 5u, 600u);
                 if (out_detected) *out_detected = true;
                 return;
             }
-            if (!found_min && (word_matches_ci(unit, ulen, "min") ||
-                    word_matches_ci(unit, ulen, "mins") || word_matches_ci(unit, ulen, "minutes"))) {
-                found_min = true;
-                min_secs = clamp_u32(first_num * 60u, 5u, 600u);
+            if (is_min_unit(unit, ulen)) {
+                uint32_t total = (first_h * 60u + 50u) / 100u;
+                size_t s = j;
+                while (s < len && text[s] == ' ') s++;
+                if (s < len && is_ascii_digit(text[s])) {
+                    uint32_t extra_h = 0;
+                    size_t s2 = parse_decimal_hundredths(text, len, s, &extra_h);
+                    while (s2 < len && text[s2] == ' ') s2++;
+                    size_t su = s2;
+                    while (s2 < len && is_ascii_alpha(text[s2])) s2++;
+                    if (s2 > su && is_sec_unit(text + su, s2 - su)) {
+                        total += (extra_h + 50u) / 100u;
+                        if (out_secs) *out_secs = clamp_u32(total, 5u, 600u);
+                        if (out_detected) *out_detected = true;
+                        return;
+                    }
+                }
+                if (!found_min) {
+                    found_min = true;
+                    min_secs = clamp_u32(total, 5u, 600u);
+                }
             }
         }
         i = (j > i) ? (j - 1) : i;
@@ -452,6 +498,17 @@ static void finish_workout(WorkoutState *w, bool completed_naturally, uint64_t e
     if (completed_naturally) queue_cue(w, WORKOUT_CUE_COMPLETE);
 }
 
+void workout_save_interrupted(WorkoutState *w, uint64_t epoch_sec) {
+    if (!w || !w->is_running) return;
+    w->is_running = false;
+    w->is_paused = false;
+    w->is_event_active = false;
+    w->quest_timer.is_running = false;
+    w->end_confirm_pending = false;
+    w->end_confirm_until_ms = 0;
+    record_ride_in_history(w, false, epoch_sec);
+}
+
 bool workout_start(WorkoutState *w, uint64_t now_ms) {
     if (!w) return false;
     workout_settings_clamp(&w->settings);
@@ -522,6 +579,7 @@ void workout_quest_timer_set_secs(WorkoutState *w, uint32_t secs, bool detected)
     w->quest_timer.default_ms = clamped * 1000u;
     w->quest_timer.remaining_ms = clamped * 1000u;
     w->quest_timer.detected = detected;
+    w->quest_timer.last_tick_second = -1;
 }
 
 void workout_quest_timer_toggle(WorkoutState *w, uint64_t now_ms) {
@@ -531,7 +589,10 @@ void workout_quest_timer_toggle(WorkoutState *w, uint64_t now_ms) {
         qt->is_running = false;
         return;
     }
-    if (qt->remaining_ms == 0u) qt->remaining_ms = qt->default_ms;
+    if (qt->remaining_ms == 0u) {
+        qt->remaining_ms = qt->default_ms;
+        qt->last_tick_second = -1;
+    }
     qt->is_running = true;
     qt->last_tick_ms = now_ms;
 }
@@ -540,6 +601,7 @@ void workout_quest_timer_reset(WorkoutState *w) {
     if (!w) return;
     w->quest_timer.is_running = false;
     w->quest_timer.remaining_ms = w->quest_timer.default_ms;
+    w->quest_timer.last_tick_second = -1;
 }
 
 static void tick_quest_timer(WorkoutState *w, uint64_t now_ms) {
@@ -551,9 +613,15 @@ static void tick_quest_timer(WorkoutState *w, uint64_t now_ms) {
     if (delta >= qt->remaining_ms) {
         qt->remaining_ms = 0u;
         qt->is_running = false;
+        qt->last_tick_second = -1;
         queue_cue(w, WORKOUT_CUE_EVENT_CHIME);
     } else {
         qt->remaining_ms -= (uint32_t)delta;
+        uint32_t secs_left = (qt->remaining_ms + 999u) / 1000u;
+        if (secs_left >= 1u && secs_left <= 3u && (int)secs_left != qt->last_tick_second) {
+            qt->last_tick_second = (int)secs_left;
+            queue_cue(w, WORKOUT_CUE_SOFT_TICK);
+        }
     }
 }
 

@@ -26,6 +26,7 @@ enum {
     REPEAT_DELAY_MS = 320,
     REPEAT_RATE_MS = 70,
     TOAST_DURATION_MS = 3000,
+    SETTINGS_SAVE_DEBOUNCE_MS = 500,
 };
 
 typedef struct {
@@ -90,8 +91,8 @@ static bool sd_write_cb(void *ctx, const uint8_t *buf, size_t size) {
     if (!f) return false;
     size_t written = fwrite(buf, 1, size, f);
     int flush_rc = fflush(f);
-    fclose(f);
-    if (written != size || flush_rc != 0) {
+    int close_rc = fclose(f);
+    if (written != size || flush_rc != 0 || close_rc != 0) {
         remove(tmp);
         return false;
     }
@@ -199,6 +200,8 @@ typedef struct {
     IrCamera *camera;
     unsigned *profile_focus;
     bool *profile_dirty;
+    bool *settings_dirty;
+    uint64_t *settings_save_at_ms;
     const StorageIo *events_io;
     const StorageIo *history_io;
     unsigned *setup_focus;
@@ -211,12 +214,24 @@ typedef struct {
     uint64_t *toast_until_ms;
 } AppActions;
 
-static void save_settings_quiet(const AppActions *a) {
-    (void)storage_settings_save(&a->w->settings, a->settings_io);
+static void mark_settings_dirty(const AppActions *a, uint64_t now_ms) {
+    *a->settings_dirty = true;
+    *a->settings_save_at_ms = now_ms + SETTINGS_SAVE_DEBOUNCE_MS;
 }
 
-static void save_events_quiet(const AppActions *a) {
-    (void)storage_events_save(&a->w->event_pool, a->events_io);
+static void flush_settings(const AppActions *a, uint64_t now_ms) {
+    if (!*a->settings_dirty) return;
+    *a->settings_dirty = false;
+    if (!storage_settings_save(&a->w->settings, a->settings_io))
+        set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms,
+                  "Settings not saved - check SD card");
+}
+
+static bool save_events(const AppActions *a, uint64_t now_ms) {
+    if (storage_events_save(&a->w->event_pool, a->events_io)) return true;
+    set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms,
+              "Events not saved - check SD card");
+    return false;
 }
 
 static void clear_camera(IrCamera *cam) {
@@ -256,6 +271,7 @@ static void adjust_profile(const AppActions *a, unsigned row, int dir) {
 static void persist_profile(const AppActions *a, uint64_t now) {
     if (!*a->profile_dirty) return;
     *a->profile_dirty = false;
+    *a->settings_dirty = false;
     if (!storage_settings_save(&a->w->settings, a->settings_io))
         set_toast(a->toast, a->toast_cap, a->toast_until_ms, now, "Profile not saved - check SD card");
 }
@@ -300,15 +316,16 @@ static void update_heartbeat(const AppActions *a, uint64_t now, bool focused) {
 }
 
 static void start_ride_action(const AppActions *a, uint64_t now_ms) {
-    save_settings_quiet(a);
-    save_events_quiet(a);
+    *a->settings_dirty = true;
+    flush_settings(a, now_ms);
+    (void)save_events(a, now_ms);
     if (workout_start(a->w, now_ms)) {
         clear_camera(a->camera);
         *a->summary_scroll = 0;
     }
 }
 
-static bool handle_setup_adjust(const AppActions *a, int dir) {
+static bool handle_setup_adjust(const AppActions *a, int dir, uint64_t now_ms) {
     WorkoutSettings *s = &a->w->settings;
     unsigned f = *a->setup_focus;
     bool changed = false;
@@ -329,7 +346,7 @@ static bool handle_setup_adjust(const AppActions *a, int dir) {
         s->sound_enabled = !s->sound_enabled;
         changed = true;
     }
-    if (changed) save_settings_quiet(a);
+    if (changed) mark_settings_dirty(a, now_ms);
     return changed;
 }
 
@@ -340,28 +357,28 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
     case UI_HIT_MODE_ZONE2:
         s->mode = WORKOUT_MODE_ZONE2;
         *a->setup_focus = SETUP_FOCUS_MODE;
-        save_settings_quiet(a);
+        mark_settings_dirty(a, now_ms);
         return true;
     case UI_HIT_MODE_INTERVALS:
         s->mode = WORKOUT_MODE_INTERVALS;
         *a->setup_focus = SETUP_FOCUS_MODE;
-        save_settings_quiet(a);
+        mark_settings_dirty(a, now_ms);
         return true;
-    case UI_HIT_PRESET_30: s->main_min = 30; *a->setup_focus = SETUP_FOCUS_PRESETS; save_settings_quiet(a); return true;
-    case UI_HIT_PRESET_45: s->main_min = 45; *a->setup_focus = SETUP_FOCUS_PRESETS; save_settings_quiet(a); return true;
-    case UI_HIT_PRESET_60: s->main_min = 60; *a->setup_focus = SETUP_FOCUS_PRESETS; save_settings_quiet(a); return true;
-    case UI_HIT_PRESET_90: s->main_min = 90; *a->setup_focus = SETUP_FOCUS_PRESETS; save_settings_quiet(a); return true;
+    case UI_HIT_PRESET_30: s->main_min = 30; *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
+    case UI_HIT_PRESET_45: s->main_min = 45; *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
+    case UI_HIT_PRESET_60: s->main_min = 60; *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
+    case UI_HIT_PRESET_90: s->main_min = 90; *a->setup_focus = SETUP_FOCUS_PRESETS; mark_settings_dirty(a, now_ms); return true;
     case UI_HIT_STEP_MINUS:
         if (adjust_stepper_row(s, arg, -1)) {
             *a->setup_focus = SETUP_FOCUS_MAIN_MIN + arg;
-            save_settings_quiet(a);
+            mark_settings_dirty(a, now_ms);
             return true;
         }
         return false;
     case UI_HIT_STEP_PLUS:
         if (adjust_stepper_row(s, arg, 1)) {
             *a->setup_focus = SETUP_FOCUS_MAIN_MIN + arg;
-            save_settings_quiet(a);
+            mark_settings_dirty(a, now_ms);
             return true;
         }
         return false;
@@ -371,13 +388,13 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
     case UI_HIT_TOGGLE_EVENTS:
         s->events_enabled = !s->events_enabled;
         *a->setup_focus = SETUP_FOCUS_EVENTS_TOGGLE;
-        save_settings_quiet(a);
+        mark_settings_dirty(a, now_ms);
         return true;
     case UI_HIT_CYCLE_FREQ:
         if (!s->events_enabled) return false;
         s->event_freq = (uint8_t)((s->event_freq + 1u) % EVENT_FREQ_COUNT);
         *a->setup_focus = SETUP_FOCUS_EVENT_FREQ;
-        save_settings_quiet(a);
+        mark_settings_dirty(a, now_ms);
         return true;
     case UI_HIT_OPEN_EVENTS:
         if (!s->events_enabled) return false;
@@ -388,13 +405,16 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
     case UI_HIT_TOGGLE_SOUND:
         s->sound_enabled = !s->sound_enabled;
         *a->setup_focus = SETUP_FOCUS_SOUND;
-        save_settings_quiet(a);
+        mark_settings_dirty(a, now_ms);
         return true;
     case UI_HIT_HEARTBEAT:
         open_heartbeat(a);
         return true;
     case UI_HIT_TEST_PULSE:
         begin_check(a, now_ms);
+        return true;
+    case UI_HIT_STOP_PULSE:
+        ir_cancel(a->camera);
         return true;
     case UI_HIT_PROFILE_MINUS:
     case UI_HIT_PROFILE_PLUS:
@@ -421,9 +441,9 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
         return true;
     case UI_HIT_EVENTS_RESET:
         workout_events_defaults(&w->event_pool);
-        save_events_quiet(a);
         *a->events_scroll = 0;
-        set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, "Reset to 8 default events");
+        if (save_events(a, now_ms))
+            set_toast(a->toast, a->toast_cap, a->toast_until_ms, now_ms, "Reset to 8 default events");
         return true;
     case UI_HIT_SUBVIEW_BACK:
         if (w->screen == SCREEN_HEARTBEAT) {
@@ -450,10 +470,13 @@ static bool handle_touch_hit(const AppActions *a, UiHit hit, unsigned arg, uint6
         return false;
     case UI_HIT_TRACKER_MUTE:
         s->sound_enabled = !s->sound_enabled;
-        save_settings_quiet(a);
+        mark_settings_dirty(a, now_ms);
         return true;
     case UI_HIT_TRACKER_END:
         (void)workout_request_end(w, now_ms, epoch_sec);
+        return true;
+    case UI_HIT_TRACKER_SCREEN_OFF:
+        *a->screen_off = true;
         return true;
     case UI_HIT_QUEST_TIMER_TOGGLE:
         workout_quest_timer_toggle(w, now_ms);
@@ -510,7 +533,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
                                    ? WORKOUT_MODE_INTERVALS
                                    : WORKOUT_MODE_ZONE2;
             if (!setup_focus_enabled(w, *a->setup_focus)) *a->setup_focus = SETUP_FOCUS_MODE;
-            save_settings_quiet(a);
+            mark_settings_dirty(a, now_ms);
             return true;
         }
         if (down & HidNpadButton_ZR) {
@@ -519,7 +542,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
         }
         if (down & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight)) {
             int dir = (down & HidNpadButton_AnyRight) ? 1 : -1;
-            bool ch = handle_setup_adjust(a, dir);
+            bool ch = handle_setup_adjust(a, dir, now_ms);
             if (*a->setup_focus >= SETUP_FOCUS_MAIN_MIN && *a->setup_focus <= SETUP_FOCUS_COOLDOWN) {
                 *repeat_dir = dir;
                 *repeat_at_ms = now_ms + REPEAT_DELAY_MS;
@@ -546,7 +569,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
                 w->screen = SCREEN_HISTORY;
                 return true;
             }
-            return handle_setup_adjust(a, 1);
+            return handle_setup_adjust(a, 1, now_ms);
         }
         return false;
     }
@@ -554,6 +577,8 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
     if (w->screen == SCREEN_HEARTBEAT) {
         if (down & HidNpadButton_B) return handle_touch_hit(a, UI_HIT_SUBVIEW_BACK, 0, now_ms, epoch_sec);
         if (down & HidNpadButton_A) return handle_touch_hit(a, UI_HIT_TEST_PULSE, 0, now_ms, epoch_sec);
+        if ((down & HidNpadButton_X) && a->camera->running)
+            return handle_touch_hit(a, UI_HIT_STOP_PULSE, 0, now_ms, epoch_sec);
         unsigned row = *a->profile_focus;
         if (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) {
             *repeat_dir = 0;
@@ -621,7 +646,7 @@ static bool handle_pad_input(const AppActions *a, u64 down, uint64_t now_ms, uin
         }
         if (down & HidNpadButton_L) {
             w->settings.sound_enabled = !w->settings.sound_enabled;
-            save_settings_quiet(a);
+            mark_settings_dirty(a, now_ms);
             return true;
         }
         if (down & HidNpadButton_X) {
@@ -726,9 +751,15 @@ int main(void) {
     IrCamera camera = {0};
     unsigned profile_focus = 0;
     bool profile_dirty = false;
+    bool settings_dirty = false;
+    uint64_t settings_save_at_ms = 0;
+    bool exit_confirm_pending = false;
+    uint64_t exit_confirm_until_ms = 0;
+    bool was_focused = true;
     AppActions actions = {
         .camera = &camera, .profile_focus = &profile_focus,
         .profile_dirty = &profile_dirty,
+        .settings_dirty = &settings_dirty, .settings_save_at_ms = &settings_save_at_ms,
         .w = &workout, .settings_io = &settings_io, .events_io = &events_io, .history_io = &history_io,
         .setup_focus = &setup_focus, .events_scroll = &events_scroll,
         .history_scroll = &history_scroll, .summary_scroll = &summary_scroll,
@@ -742,11 +773,53 @@ int main(void) {
         padUpdate(&pad);
         bool focused = (appletGetFocusState() == AppletFocusState_InFocus);
 
-        if (!focused && screen_off) screen_off = false;
+        if (was_focused && !focused) {
+            screen_off = false;
+            exit_confirm_pending = false;
+            if (workout.is_running) {
+                if (!workout.is_paused && !workout.is_event_active) {
+                    workout_toggle_pause(&workout, now_ms);
+                    set_toast(toast, sizeof(toast), &toast_until_ms, now_ms,
+                              "Ride paused while away - press A to resume");
+                }
+                if (workout.is_event_active && workout.quest_timer.is_running) {
+                    workout.quest_timer.is_running = false;
+                }
+            }
+        } else if (!was_focused && focused) {
+            if (toast[0] != '\0') toast_until_ms = now_ms + TOAST_DURATION_MS;
+        }
+        was_focused = focused;
+
+        if (exit_confirm_pending && (!workout.is_running || now_ms >= exit_confirm_until_ms)) {
+            exit_confirm_pending = false;
+            exit_confirm_until_ms = 0;
+        }
+
         u64 down = focused ? padGetButtonsDown(&pad) : 0;
         if (down & HidNpadButton_Plus) {
-            screen_off = false;
-            break;
+            if (!workout.is_running) {
+                screen_off = false;
+                break;
+            }
+            if (screen_off) {
+                screen_off = false;
+                down &= ~(u64)HidNpadButton_Plus;
+            } else if (!exit_confirm_pending) {
+                exit_confirm_pending = true;
+                exit_confirm_until_ms = now_ms + WORKOUT_CONFIRM_TIMEOUT_MS;
+                set_toast(toast, sizeof(toast), &toast_until_ms, now_ms,
+                          "Ride active - press + again to exit");
+                down &= ~(u64)HidNpadButton_Plus;
+            } else {
+                workout_save_interrupted(&workout, epoch_sec);
+                if (workout.history_dirty) {
+                    workout.history_dirty = false;
+                    (void)storage_history_save(&workout.history, &history_io);
+                }
+                screen_off = false;
+                break;
+            }
         }
 
         (void)handle_pad_input(&actions, down, now_ms, epoch_sec, &repeat_dir, &repeat_at_ms);
@@ -763,7 +836,7 @@ int main(void) {
                 repeat_dir = 0;
             } else if (now_ms >= repeat_at_ms) {
                 if (profile) adjust_profile(&actions, profile_focus, repeat_dir);
-                else (void)handle_setup_adjust(&actions, repeat_dir);
+                else (void)handle_setup_adjust(&actions, repeat_dir, now_ms);
                 repeat_at_ms = now_ms + REPEAT_RATE_MS;
             }
         }
@@ -778,9 +851,9 @@ int main(void) {
                 if (screen_off) {
                     screen_off = false;
                 } else {
-                    int tx = tst.touches[0].x <= (u32)UI_WIDTH ? (int)tst.touches[0].x : UI_WIDTH - 1;
-                    int ty = tst.touches[0].y <= (u32)UI_HEIGHT ? (int)tst.touches[0].y : UI_HEIGHT - 1;
-                    UiViewModel hit_vm = {.workout = &workout, .setup_focus = setup_focus};
+                    int tx = tst.touches[0].x < (u32)UI_WIDTH ? (int)tst.touches[0].x : UI_WIDTH - 1;
+                    int ty = tst.touches[0].y < (u32)UI_HEIGHT ? (int)tst.touches[0].y : UI_HEIGHT - 1;
+                    UiViewModel hit_vm = {.workout = &workout, .camera = &camera, .setup_focus = setup_focus};
                     unsigned arg = 0;
                     UiHit hit = ui_hit_test(&hit_vm, tx, ty, &arg);
                     if (hit != UI_HIT_NONE) {
@@ -815,6 +888,10 @@ int main(void) {
         }
         drain_cues(&workout, now_ms);
         sound_tick(now_ms);
+        if (settings_dirty && now_ms >= settings_save_at_ms && repeat_dir == 0 &&
+                !camera.running && workout.screen != SCREEN_HEARTBEAT) {
+            flush_settings(&actions, now_ms);
+        }
 
         if (toast[0] != '\0' && now_ms >= toast_until_ms) toast[0] = '\0';
 
@@ -888,7 +965,15 @@ int main(void) {
 
     ir_cancel(&camera);
     backlight_set(&screen, false);
+    if (workout.is_running) {
+        workout_save_interrupted(&workout, current_epoch_sec());
+        if (workout.history_dirty) {
+            workout.history_dirty = false;
+            (void)storage_history_save(&workout.history, &history_io);
+        }
+    }
     persist_profile(&actions, milliseconds());
+    flush_settings(&actions, milliseconds());
     if (auto_sleep_disabled) (void)appletSetAutoSleepDisabled(false);
     if (sound_ready) sound_exit();
     if (psm_ready) psmExit();
