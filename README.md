@@ -15,6 +15,10 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
   - `history.csv` — last 50 completed rides with rolling 7-day active minutes
 - **Auto-Sleep Protection**: Keeps the Switch screen awake while a ride is active and restores auto-sleep and backlight automatically on completion or exit.
 
+## Interface
+
+The 1280x720 interface uses a midnight palette, animated aqua focus rings and a cycling scene that changes with the ride phase. The large countdown shows the current phase. The top bar tracks the plan, including skipped stages. Active time counts only time spent riding. The results screen compares up to seven saved rides when there are no completed quests to show. A longest-ride badge compares a finished session with the rides still in history.
+
 ## Controls
 
 ### Setup Screen
@@ -24,8 +28,14 @@ A native Nintendo Switch homebrew (`.nro`) stationary bike timer built for stead
 - **L / R**: Switch between `Zone 2 Steady` and `Intervals`
 - **ZR**: Quick Start Ride
 - Tap a tab, preset, stepper, checkbox or button on the touchscreen. Easy and Brisk durations appear in Intervals mode.
-- Swipe vertically or press Up/Down to scroll through events, saved rides and completed side-quests. The blue scroll indicator shows your place.
+- Press **X** to switch between Month and 16 weeks, **Y** to switch time and kcal, or **ZL** to log an activity. Tap a day to open its details. Tap the left half of Sound to mute and the right half to cycle levels.
 - **+ (Plus)**: Exit to hbmenu
+
+### Quest editor and ride history
+
+- In the quest editor, use **Up/Down** to select a row, **ZR** to edit it, **Minus** to delete it and **A** to add one. **Y** reloads the file and **X** resets the defaults.
+- Press **ZL** or tap **Undo** to restore the list after deleting a quest or resetting defaults. One previous list is kept in memory until another change, a reload or exit.
+- Swipe a list or use **L/R** to move by page. In ride history, use **X** to open the calendar, **ZR** in the calendar to edit goals, and **Minus** to return to rides.
 
 ### Heartbeat
 
@@ -72,7 +82,7 @@ Run host unit tests (no Switch SDK required):
 ```bash
 python build.py --tests-only
 python build.py --tests-only --sanitize   # with AddressSanitizer + UBSan
-python tools/render_screens.py          # render all 8 UI screens to build/screenshots/*.ppm
+python tools/render_screens.py          # render 26 UI states to build/screenshots/*.ppm
 ```
 
 Place an optional 256x256 JPEG at `assets/icon.jpg` to override the default Switch Homebrew Menu icon.

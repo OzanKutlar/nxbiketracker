@@ -67,6 +67,10 @@ class AppIntegrationTests(unittest.TestCase):
     def test_animation_timing_reversal_reset_and_framebuffer_stride(self):
         self.assertEqual(self.run_scenario("motion"), ["motion OK"])
 
+    def test_controller_reaches_last_quest_edits_deletes_and_restores_it(self):
+        frames = self.run_scenario("quest-cursor")
+        self.assertIn("scr=0", [f for f in frames if f.startswith("UI ")][-1])
+
     def test_touch_targets_match_visible_controls(self):
         self.assertEqual(self.run_scenario("targets"), ["targets OK"])
 

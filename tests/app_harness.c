@@ -55,6 +55,10 @@ Result appletSetAutoSleepDisabled(bool disabled) {
 
 bool appletMainLoop(void) {
     step++;
+    if (is("quest-cursor")) {
+        now_ns += 200000000ULL;
+        return step < 14;
+    }
     if (is("list-swipe")) {
         now_ns += 40000000ULL;
         return step < 15;
@@ -167,6 +171,13 @@ void padUpdate(PadState *pad) { (void)pad; }
 
 u64 padGetButtonsDown(const PadState *pad) {
     (void)pad;
+    if (is("quest-cursor")) {
+        if (step >= 2 && step <= 8) return HidNpadButton_Down;
+        if (step == 9) return HidNpadButton_ZR;
+        if (step == 10) return HidNpadButton_Minus;
+        if (step == 11) return HidNpadButton_ZL;
+        if (step == 12) return HidNpadButton_B;
+    }
     if (is("pulse-isolation")) {
         if (step == 3) return HidNpadButton_A;
         if (step == 110) return HidNpadButton_B;
@@ -288,6 +299,7 @@ static size_t emit_touch(HidTouchScreenState *states, size_t count, u32 x, u32 y
 
 size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     assert(touch_init);
+    if (is("quest-cursor") && step == 1) return emit_touch(states,count,470,410);
     if (is("list-swipe")) {
         if (step == 1) return emit_touch(states, count, 470, 410);
         if (step == 3) return emit_touch(states, count, 700, 430);
@@ -506,6 +518,13 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
     } else if (vm && vm->workout) {
         const WorkoutState *w = vm->workout;
         const WorkoutPhase *p = workout_current_phase(w);
+        if (is("quest-cursor")) {
+            if (step == 8) assert(vm->event_cursor == 7 && vm->events_scroll == 2);
+            if (step == 9) assert(!strcmp(w->event_pool.items[7],"Plank - 1.5 min"));
+            if (step == 10) assert(vm->can_restore_events && w->event_pool.count == 7 && vm->event_cursor == 6);
+            if (step == 11) assert(!vm->can_restore_events && w->event_pool.count == 8 &&
+                                   !strcmp(w->event_pool.items[7],"Plank - 1.5 min"));
+        }
         if (is("list-swipe")) {
             if (step < 12) assert(w->screen == SCREEN_EVENTS);
             else assert(w->screen == SCREEN_SETUP);
@@ -597,7 +616,7 @@ static void test_motion(void) {
     assert(anim.busy);
     vm.now_ms += 500;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
-    assert(!anim.busy && anim.blue.value == 101);
+    assert(!anim.busy && anim.red.value == 24 && anim.green.value == 56 && anim.blue.value == 100);
     workout_skip_phase(&w, vm.now_ms, 0);
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     vm.now_ms += 125;
@@ -606,7 +625,8 @@ static void test_motion(void) {
     uint64_t remaining = w.phase_remaining_ms;
     vm.now_ms += 1200;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
-    assert(!anim.busy && anim.green.value == 94 && anim.progress.value == anim.progress.target);
+    assert(!anim.busy && anim.red.value == 16 && anim.green.value == 66 && anim.blue.value == 82);
+    assert(anim.progress.value == anim.progress.target);
     assert(w.phase_remaining_ms == remaining);
     w.screen = SCREEN_EVENTS;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
@@ -735,6 +755,16 @@ static void test_motion(void) {
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     for (int y = 0; y < UI_HEIGHT; ++y)
         for (int x = UI_WIDTH; x < STRIDE; ++x) assert(pixels[y * STRIDE + x] == 0);
+    w.screen = SCREEN_SUMMARY;
+    vm.now_ms += 20;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.results.value == 0);
+    vm.now_ms += 400;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.results.value > 0 && anim.results.value < 1);
+    vm.now_ms += 400;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.results.value == 1);
     free(pixels);
     puts("motion OK");
 }
@@ -744,6 +774,12 @@ static void test_ui_targets(void) {
     workout_init(&w, 2);
     UiViewModel vm = {.workout = &w};
     unsigned row = 0;
+    w.screen = SCREEN_EVENTS;
+    assert(ui_hit_test(&vm,870,600,NULL) == UI_HIT_NONE);
+    vm.can_restore_events = true;
+    assert(ui_hit_test(&vm,870,600,NULL) == UI_HIT_EVENTS_UNDO);
+    vm.can_restore_events = false;
+    w.screen = SCREEN_SETUP;
     assert(ui_hit_test(&vm, 540, 190, &row) == UI_HIT_STEP_PLUS && row == 0);
     assert(ui_hit_test(&vm, 540, 225, &row) == UI_HIT_NONE);
     assert(ui_hit_test(&vm, 540, 265, &row) == UI_HIT_STEP_PLUS && row == 3);

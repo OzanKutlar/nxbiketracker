@@ -527,10 +527,11 @@ void ui_font_draw(UiSurface *dst, int x, int y, const char *text, int px_h,
                   UiFontWeight weight, UiRgb col, uint8_t alpha, int max_px, bool tabular) {
     if (!dst || !dst->fb || !text || px_h <= 0 || alpha == 0) return;
     int cx = x;
-    int ellipsis_w = (max_px > 0) ? ui_font_measure("...", px_h, weight, false) : 0;
+    bool truncated = max_px > 0 && ui_font_measure(text, px_h, weight, tabular) > max_px;
+    int ellipsis_w = truncated ? ui_font_measure("...", px_h, weight, false) : 0;
     for (int i = 0; text[i] && i < MAX_TEXT_CHARS; i++) {
         int adv = char_advance_px(text[i], px_h, tabular);
-        if (max_px > 0 && text[i + 1] != '\0' && (cx - x) + adv + ellipsis_w > max_px) {
+        if (truncated && ellipsis_w <= max_px && (cx - x) + adv + ellipsis_w > max_px) {
             ui_font_draw(dst, cx, y, "...", px_h, weight, col, alpha, 0, false);
             return;
         }

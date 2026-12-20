@@ -52,7 +52,9 @@ typedef struct {
     StorageIo settings_io, events_io, history_io, activity_io;
     ListDrag drag;
     unsigned setup_focus, profile_focus;
-    unsigned events_scroll, history_scroll, summary_scroll;
+    unsigned events_scroll, event_cursor, history_scroll, summary_scroll;
+    EventList previous_events;
+    bool can_restore_events;
     bool home_github_mode;
     HistoryViewMode history_view;
     ActivityMetric activity_metric;
@@ -227,6 +229,8 @@ static UiViewModel make_view_model(const App *app, uint64_t now_ms, uint64_t epo
         .profile_focus = app->profile_focus,
         .setup_focus = app->setup_focus,
         .events_scroll = app->events_scroll,
+        .event_cursor = app->event_cursor,
+        .can_restore_events = app->can_restore_events,
         .history_scroll = app->history_scroll,
         .summary_scroll = app->summary_scroll,
         .home_github_mode = app->home_github_mode,
@@ -494,14 +498,37 @@ static bool prompt_event_keyboard(const char *header, const char *initial, char 
     return storage_event_sanitize((const uint8_t *)raw, strlen(raw), out, cap) > 0;
 }
 
+static void menu_tick(const WorkoutSettings *settings, uint64_t now_ms) {
+    if (settings->sound_enabled) sound_play(WORKOUT_CUE_SOFT_TICK, now_ms);
+    if (settings->haptics_enabled) haptics_play(WORKOUT_CUE_SOFT_TICK, now_ms);
+}
+
+static bool move_event_cursor(App *app, int delta) {
+    unsigned count = app->workout.event_pool.count;
+    if (!count) return false;
+    int next = (int)app->event_cursor + delta;
+    if (next < 0) next = 0;
+    if ((unsigned)next >= count) next = (int)count-1;
+    if ((unsigned)next == app->event_cursor) return false;
+    app->event_cursor = (unsigned)next;
+    if (app->event_cursor < app->events_scroll)
+        app->events_scroll = app->event_cursor;
+    else if (app->event_cursor >= app->events_scroll + UI_LIST_ROWS)
+        app->events_scroll = app->event_cursor + 1u - UI_LIST_ROWS;
+    // Shoulder buttons move a full page, even when the last page is short.
+    if (delta >= UI_LIST_ROWS || delta <= -UI_LIST_ROWS) {
+        unsigned end = count > UI_LIST_ROWS ? count - UI_LIST_ROWS : 0u;
+        app->events_scroll = app->event_cursor < end ? app->event_cursor : end;
+    }
+    return true;
+}
+
 static bool scroll_list_by(App *app, int delta) {
     const WorkoutState *w = &app->workout;
     unsigned *scroll = NULL;
     unsigned count = 0, visible = UI_LIST_ROWS;
-    if (w->screen == SCREEN_EVENTS) {
-        scroll = &app->events_scroll;
-        count = w->event_pool.count;
-    } else if (w->screen == SCREEN_HISTORY) {
+    if (w->screen == SCREEN_EVENTS) return move_event_cursor(app, delta);
+    if (w->screen == SCREEN_HISTORY) {
         scroll = &app->history_scroll;
         count = w->history.count;
     } else if (w->screen == SCREEN_SUMMARY) {
@@ -648,7 +675,7 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
     case UI_HIT_OPEN_EVENTS:
         if (!s->events_enabled) return false;
         app->setup_focus = SETUP_FOCUS_EVENTS_VIEW;
-        app->events_scroll = 0;
+        app->event_cursor = app->events_scroll = 0;
         w->screen = SCREEN_EVENTS;
         return true;
     case UI_HIT_TOGGLE_SOUND:
@@ -806,17 +833,27 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
     case UI_HIT_GOALS_CANCEL:
         app->hist_modal = HIST_MODAL_NONE;
         return true;
+    case UI_HIT_EVENTS_UNDO:
+        if (!app->can_restore_events || w->screen != SCREEN_EVENTS) return false;
+        w->event_pool = app->previous_events;
+        app->can_restore_events = false;
+        app->event_cursor = app->events_scroll = 0;
+        if (app_save_events(app,now_ms)) app_set_toast(app,now_ms,"Quest list restored");
+        return true;
     case UI_HIT_EVENTS_RELOAD:
+        app->can_restore_events = false;
         if (storage_events_load(&w->event_pool, &app->events_io)) {
             app_set_toast(app, now_ms, "Reloaded events.txt");
         } else {
             app_set_toast(app, now_ms, "Using default events");
         }
-        app->events_scroll = 0;
+        app->event_cursor = app->events_scroll = 0;
         return true;
     case UI_HIT_EVENTS_RESET:
+        app->previous_events = w->event_pool;
+        app->can_restore_events = true;
         workout_events_defaults(&w->event_pool);
-        app->events_scroll = 0;
+        app->event_cursor = app->events_scroll = 0;
         if (app_save_events(app, now_ms))
             app_set_toast(app, now_ms, "Reset to 8 default events");
         return true;
@@ -829,6 +866,8 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
         if (prompt_event_keyboard("Add Side-Quest", "", text, sizeof(text))) {
             snprintf(w->event_pool.items[w->event_pool.count], sizeof(w->event_pool.items[0]), "%s", text);
             w->event_pool.count++;
+            app->event_cursor = w->event_pool.count - 1u;
+            app->can_restore_events = false;
             if (w->event_pool.count > UI_LIST_ROWS)
                 app->events_scroll = (unsigned)(w->event_pool.count - UI_LIST_ROWS);
             if (app_save_events(app, now_ms))
@@ -840,7 +879,9 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
     case UI_HIT_EVENTS_EDIT: {
         if (arg >= w->event_pool.count) return false;
         char text[WORKOUT_EVENT_TEXT_MAX];
+        app->event_cursor = arg;
         if (prompt_event_keyboard("Edit Side-Quest", w->event_pool.items[arg], text, sizeof(text))) {
+            app->can_restore_events = false;
             snprintf(w->event_pool.items[arg], sizeof(w->event_pool.items[0]), "%s", text);
             if (app_save_events(app, now_ms))
                 app_set_toast(app, now_ms, "Updated side-quest");
@@ -850,10 +891,13 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
     }
     case UI_HIT_EVENTS_DELETE: {
         if (w->event_pool.count <= 1u || arg >= w->event_pool.count) return false;
+        app->previous_events = w->event_pool;
+        app->can_restore_events = true;
         for (unsigned i = arg + 1u; i < w->event_pool.count; i++) {
             memcpy(w->event_pool.items[i - 1u], w->event_pool.items[i], sizeof(w->event_pool.items[0]));
         }
         w->event_pool.count--;
+        app->event_cursor = arg < w->event_pool.count ? arg : w->event_pool.count - 1u;
         if (app->events_scroll > 0u && app->events_scroll + UI_LIST_ROWS > w->event_pool.count)
             app->events_scroll = w->event_pool.count > UI_LIST_ROWS ? (unsigned)(w->event_pool.count - UI_LIST_ROWS) : 0u;
         if (app_save_events(app, now_ms))
@@ -1049,7 +1093,7 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
         }
         if (down & HidNpadButton_A) {
             if (app->setup_focus == SETUP_FOCUS_START) { start_ride_action(app, now_ms); return true; }
-            if (app->setup_focus == SETUP_FOCUS_EVENTS_VIEW) { app->events_scroll = 0; w->screen = SCREEN_EVENTS; return true; }
+            if (app->setup_focus == SETUP_FOCUS_EVENTS_VIEW) { app->event_cursor = app->events_scroll = 0; w->screen = SCREEN_EVENTS; return true; }
             if (app->setup_focus == SETUP_FOCUS_HEARTBEAT) { open_heartbeat(app); return true; }
             if (app->setup_focus == SETUP_FOCUS_HISTORY_VIEW) {
                 open_history_screen(app, epoch_sec);
@@ -1092,8 +1136,9 @@ static bool app_handle_pad_input(App *app, u64 down, uint64_t now_ms, uint64_t e
     if (w->screen == SCREEN_EVENTS) {
         if (down & HidNpadButton_B) { w->screen = SCREEN_SETUP; return true; }
         if (down & HidNpadButton_A) return app_handle_touch_hit(app, UI_HIT_EVENTS_ADD, 0, now_ms, epoch_sec);
-        if (down & HidNpadButton_ZR) return app_handle_touch_hit(app, UI_HIT_EVENTS_EDIT, app->events_scroll, now_ms, epoch_sec);
-        if (down & HidNpadButton_Minus) return app_handle_touch_hit(app, UI_HIT_EVENTS_DELETE, app->events_scroll, now_ms, epoch_sec);
+        if (down & HidNpadButton_ZL) return app_handle_touch_hit(app, UI_HIT_EVENTS_UNDO, 0, now_ms, epoch_sec);
+        if (down & HidNpadButton_ZR) return app_handle_touch_hit(app, UI_HIT_EVENTS_EDIT, app->event_cursor, now_ms, epoch_sec);
+        if (down & HidNpadButton_Minus) return app_handle_touch_hit(app, UI_HIT_EVENTS_DELETE, app->event_cursor, now_ms, epoch_sec);
         if (down & HidNpadButton_Y) return app_handle_touch_hit(app, UI_HIT_EVENTS_RELOAD, 0, now_ms, epoch_sec);
         if (down & HidNpadButton_X) return app_handle_touch_hit(app, UI_HIT_EVENTS_RESET, 0, now_ms, epoch_sec);
         if (down & HidNpadButton_L) return scroll_list_by(app, -(int)UI_LIST_ROWS);
@@ -1218,6 +1263,7 @@ static void drag_list(App *app, int y) {
     int bias = delta < 0 ? -drag->stride / 2 : drag->stride / 2;
     int row = (int)drag->first + (delta + bias) / drag->stride;
     *scroll = limit <= 0 || row <= 0 ? 0 : (unsigned)(row > limit ? limit : row);
+    if (w->screen == SCREEN_EVENTS) app->event_cursor = *scroll;
 }
 
 static void app_poll_repeats(App *app, const PadState *pad, uint64_t now_ms, uint64_t epoch_sec, bool focused) {
@@ -1454,7 +1500,12 @@ int app_run(void) {
             }
         }
 
-        (void)app_handle_pad_input(app, down, now_ms, epoch_sec);
+        WorkoutScreen before = app->workout.screen;
+        bool moved = app_handle_pad_input(app, down, now_ms, epoch_sec);
+        if (moved && (down & (HidNpadButton_AnyUp | HidNpadButton_AnyDown)) &&
+            app->workout.screen == before && before != SCREEN_TRACKER &&
+            !app->camera.running && !app->screen_off)
+            menu_tick(&app->workout.settings,now_ms);
         app_poll_repeats(app, &pad, now_ms, epoch_sec, focused);
         app_poll_touch(app, now_ms, epoch_sec, focused);
 

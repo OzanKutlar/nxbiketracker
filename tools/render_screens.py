@@ -108,6 +108,8 @@ int main(int argc, char **argv) {
     snap(fb, dir, "01c_home_day_detail", &vm);
     vm.hist_modal = HIST_MODAL_MANUAL_ENTRY;
     snap(fb, dir, "01d_home_manual_entry", &vm);
+    vm.hist_modal = HIST_MODAL_GOALS;
+    snap(fb, dir, "01e_goals", &vm);
     vm.hist_modal = HIST_MODAL_NONE;
     workout_set_mode(&w.settings, WORKOUT_MODE_INTERVALS);
     snap(fb, dir, "02_setup_intervals", &vm);
@@ -115,10 +117,20 @@ int main(int argc, char **argv) {
 
     w.screen = SCREEN_EVENTS;
     snap(fb, dir, "03_events", &vm);
+    vm.can_restore_events = true;
+    vm.event_cursor = 7;
+    vm.events_scroll = 2;
+    snap(fb, dir, "03b_events_last", &vm);
+    vm.can_restore_events = false;
+    vm.event_cursor = vm.events_scroll = 0;
 
     w.screen = SCREEN_HISTORY;
     vm.history_view = HIST_VIEW_LIST;
     snap(fb, dir, "04_history", &vm);
+    RideHistory saved = w.history;
+    w.history = (RideHistory){0};
+    snap(fb, dir, "04a_empty", &vm);
+    w.history = saved;
 
     vm.history_view = HIST_VIEW_MONTH;
     vm.activity_metric = ACT_METRIC_TIME;
@@ -138,14 +150,43 @@ int main(int argc, char **argv) {
     vm.history_view = HIST_VIEW_LIST;
     w.screen = SCREEN_HEARTBEAT;
     snap(fb, dir, "05_heartbeat", &vm);
+    IrCamera offline = {0};
+    vm.camera = &offline;
+    snap(fb, dir, "05b_idle", &vm);
+    offline.reading.status = HR_DISCONNECTED;
+    snap(fb, dir, "05c_disconnected", &vm);
+    vm.camera = &cam;
 
     workout_start(&w, 1000);
     workout_tick(&w, 1000 + 305000ULL, 1760003600ULL);
     pulse_record(&w.pulse, &w.settings.profile, 122, w.total_active_ms);
     workout_tick(&w, 1000 + 425000ULL, 1760003720ULL);
+    w.pulse.next_ms = 480000;
     w.can_undo_skip = true;
+    w.undo_skip_until_ms = 430000;
     vm.now_ms = 426000;
+    snap(fb, dir, "06c_stale", &vm);
+    w.can_undo_skip = false;
+    pulse_record(&w.pulse, &w.settings.profile, 125, w.total_active_ms);
     snap(fb, dir, "06_tracker", &vm);
+    w.is_paused = true;
+    snap(fb, dir, "06d_paused", &vm);
+    w.is_paused = false;
+    WorkoutState long_ride = w;
+    long_ride.settings.profile.enabled = false;
+    long_ride.phases[1].duration_ms = 7200000;
+    long_ride.total_planned_ms = 7800000;
+    long_ride.phase_remaining_ms = 7075000;
+    vm.workout = &long_ride;
+    snap(fb, dir, "06e_hours", &vm);
+    long_ride.phases[1].type = PHASE_FAST;
+    long_ride.settings.mode = WORKOUT_MODE_INTERVALS;
+    long_ride.phase_remaining_ms = 3200;
+    long_ride.total_sets = 5;
+    long_ride.phases[1].set_num = 4;
+    long_ride.end_confirm_pending = true;
+    snap(fb, dir, "06f_countdown", &vm);
+    vm.workout = &w;
 
     cam.running = true;
     cam.quality = IR_VARYING;
@@ -162,6 +203,13 @@ int main(int argc, char **argv) {
     workout_request_end(&w, vm.now_ms, 1760003800ULL);
     workout_request_end(&w, vm.now_ms + 100, 1760003800ULL);
     snap(fb, dir, "08_summary", &vm);
+    w.settings.events_enabled = false;
+    w.settings.profile.enabled = false;
+    if (!workout_start(&w, vm.now_ms)) { free(fb); return 1; }
+    vm.now_ms += w.total_planned_ms;
+    workout_tick(&w,vm.now_ms,1760007100ULL);
+    vm.now_epoch_sec = 1760007100ULL;
+    snap(fb, dir, "08b_finished", &vm);
 
     free(fb);
     return 0;

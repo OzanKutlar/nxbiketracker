@@ -96,9 +96,10 @@ static void render_ding(float *out, size_t frames) {
     add_chime_note(out, frames, 0.0f, 880.0f, 0.28f, 1.0f);
 }
 
-// 660 Hz soft UI / reroll tick (matches playSoftTick).
+// Short rounded pluck for menu changes and quest rerolls.
 static void render_soft_tick(float *out, size_t frames) {
-    add_chime_note(out, frames, 0.0f, 660.0f, 0.12f, 0.85f);
+    add_chime_note(out, frames, 0.0f, 659.25f, 0.065f, 0.85f);
+    add_chime_note(out, frames, 0.008f, 987.77f, 0.04f, 0.24f);
 }
 
 // C5 -> E5 -> G5 ascending triad (matches playPhaseChange).

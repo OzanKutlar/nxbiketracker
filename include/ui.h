@@ -50,6 +50,7 @@ typedef enum {
     UI_HIT_EVENTS_RELOAD,
     UI_HIT_EVENTS_RESET,
     UI_HIT_EVENTS_ADD,
+    UI_HIT_EVENTS_UNDO,
     UI_HIT_EVENTS_EDIT,
     UI_HIT_EVENTS_DELETE,
     UI_HIT_SUBVIEW_BACK,
@@ -138,7 +139,8 @@ typedef struct {
     const ActivityLog *activity;
     unsigned profile_focus;
     unsigned setup_focus;
-    unsigned events_scroll;
+    unsigned events_scroll, event_cursor;
+    bool can_restore_events;
     unsigned history_scroll;
     unsigned summary_scroll;
     bool home_github_mode;
@@ -192,7 +194,7 @@ typedef struct {
     bool has_sel_pos;
     uint64_t last_ms;
     UiTransition red, green, blue, tab, events, sound, haptics, scroll, progress, pulse, grid_morph;
-    UiTransition screen_enter, modal_anim, toast_anim;
+    UiTransition screen_enter, modal_anim, toast_anim, results;
     UiTransition home_vtab, home_mtab, hist_tab, act_metric, month_bar;
     UiTransition sel_x, sel_y, phase_pop, quest_bar;
     UiTransition focus[SETUP_FOCUS_COUNT], preset[4];

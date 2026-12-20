@@ -81,8 +81,8 @@ void haptics_play(WorkoutCue cue, uint64_t now_ms) {
     uint64_t dur_ms = 0;
     switch (cue) {
     case WORKOUT_CUE_SOFT_TICK:
-        val = (HidVibrationValue){0.18f, 160.0f, 0.25f, 320.0f};
-        dur_ms = 55;
+        val = (HidVibrationValue){0.09f, 175.0f, 0.17f, 350.0f};
+        dur_ms = 32;
         break;
     case WORKOUT_CUE_DING:
         val = (HidVibrationValue){0.28f, 175.0f, 0.42f, 340.0f};

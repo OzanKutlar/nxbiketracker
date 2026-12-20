@@ -270,105 +270,31 @@ def _draw_polyline(rgb, pts, radius, col, alpha=1.0):
 
 
 def render_icon_rgb():
-    """Render 256x256 Zone 2 Bike Timer artwork (slate dial, Zone 2 arc, Z2, pulse trace)."""
+    """Draw the ride screen's sun, ridges and road bike at menu icon size."""
     rgb = bytearray(WIDTH * HEIGHT * 3)
-    cx, cy = 128.0, 128.0
-    ring_r = 95.0
-    ring_hw = 10.5
-
+    snow, mint = (246, 249, 255), (35, 229, 207)
     for y in range(HEIGHT):
-        dy = (y + 0.5) - cy
         for x in range(WIDTH):
-            dx = (x + 0.5) - cx
-            dist = math.hypot(dx, dy)
-            # Subtle dark slate radial background with soft green Zone 2 aura
-            glow = max(0.0, 1.0 - dist / 150.0)
-            r = 16.0 + 10.0 * glow * glow
-            g = 20.0 + 26.0 * glow * glow
-            b = 26.0 + 14.0 * glow * glow
-
-            # Dark recessed inner dial
-            inner_cov = _clamp(0.5 - (dist - 78.0), 0.0, 1.0)
-            if inner_cov > 0.0:
-                r = r * (1.0 - inner_cov) + 12.0 * inner_cov
-                g = g * (1.0 - inner_cov) + 16.0 * inner_cov
-                b = b * (1.0 - inner_cov) + 21.0 * inner_cov
-
-            # Circular track background
-            track_cov = _clamp(0.5 - (abs(dist - ring_r) - ring_hw), 0.0, 1.0)
-            if track_cov > 0.0:
-                r = r * (1.0 - track_cov) + 34.0 * track_cov
-                g = g * (1.0 - track_cov) + 42.0 * track_cov
-                b = b * (1.0 - track_cov) + 52.0 * track_cov
-
-                # Clockwise angle from 12 o'clock (0..360 deg)
-                ang = (math.degrees(math.atan2(dy, dx)) + 90.0) % 360.0
-                if 0.0 <= ang <= 32.0:
-                    # Warm-up sky-blue segment
-                    ar, ag, ab = 79.0, 195.0, 247.0
-                    arc_cov = track_cov
-                elif 38.0 <= ang <= 278.0:
-                    # Zone 2 green progress arc with gentle highlight gradient
-                    t = (ang - 38.0) / 240.0
-                    ar = 46.0 + 75.0 * t
-                    ag = 138.0 + 68.0 * t
-                    ab = 58.0 + 70.0 * t
-                    arc_cov = track_cov
-                elif 284.0 <= ang <= 322.0:
-                    # Cooldown teal segment
-                    ar, ag, ab = 77.0, 182.0, 172.0
-                    arc_cov = track_cov
-                else:
-                    arc_cov = 0.0
-                if arc_cov > 0.0:
-                    r = r * (1.0 - arc_cov) + ar * arc_cov
-                    g = g * (1.0 - arc_cov) + ag * arc_cov
-                    b = b * (1.0 - arc_cov) + ab * arc_cov
-
-            # Subtle crisp inner rim highlight
-            rim = _clamp(0.5 - abs(dist - 78.0), 0.0, 1.0) * 0.22
-            r += (255.0 - r) * rim
-            g += (255.0 - g) * rim
-            b += (255.0 - b) * rim
-
-            o = (y * WIDTH + x) * 3
-            rgb[o] = int(_clamp(r, 0.0, 255.0) + 0.5)
-            rgb[o + 1] = int(_clamp(g, 0.0, 255.0) + 0.5)
-            rgb[o + 2] = int(_clamp(b, 0.0, 255.0) + 0.5)
-
-    # Bold geometric 'Z' (left half of dial)
-    z_pts = [(74.0, 82.0), (118.0, 82.0), (74.0, 134.0), (118.0, 134.0)]
-    _draw_polyline(rgb, z_pts, 6.2, (255, 255, 255))
-
-    # Bold geometric '2' (right half of dial, matching app font curves)
-    two_pts = [
-        (136.0, 96.0),
-        (140.0, 86.0),
-        (150.0, 81.0),
-        (163.0, 81.0),
-        (174.0, 87.0),
-        (178.0, 97.0),
-        (175.0, 107.0),
-        (164.0, 117.0),
-        (135.0, 134.0),
-        (180.0, 134.0),
-    ]
-    _draw_polyline(rgb, two_pts, 6.2, (129, 199, 132))
-
-    # Subtle heartbeat pulse trace along lower third of dial
-    pulse_pts = [
-        (72.0, 166.0),
-        (102.0, 166.0),
-        (110.0, 158.0),
-        (117.0, 173.0),
-        (126.0, 145.0),
-        (135.0, 180.0),
-        (143.0, 162.0),
-        (151.0, 166.0),
-        (184.0, 166.0),
-    ]
-    _draw_polyline(rgb, pulse_pts, 4.4, (79, 195, 247), alpha=0.25)
-    _draw_polyline(rgb, pulse_pts, 2.5, (79, 195, 247), alpha=0.95)
+            sky = (16, 25 + y // 4, 51 + y // 3)
+            _blend(rgb, x, y, *sky, 1)
+            radius = math.hypot(x - 174, y - 72)
+            _blend(rgb, x, y, 255, 212, 92, 0.13 * _clamp(61 - radius, 0, 1))
+            if y < 76 or y % 10 >= 3:
+                _blend(rgb, x, y, 255, 212, 92, _clamp(48 - radius, 0, 1))
+            rear = min(42 + abs(72 - x) * 0.85, 69 + abs(241 - x) * 0.64)
+            _blend(rgb, x, y, 69, 112, 169, _clamp(y - rear, 0, 1))
+            front = min(88 + abs(14 - x) * 0.39, 102 + abs(231 - x) * 0.34)
+            _blend(rgb, x, y, 23, 46, 77, _clamp(y - front, 0, 1))
+            _blend(rgb, x, y, 11, 16, 32, _clamp((y - 110) / 98, 0, 1))
+            for cx in (63, 193):
+                d = abs(math.hypot(x - cx, y - 172) - 42)
+                _blend(rgb, x, y, *snow, _clamp(6 - d, 0, 1))
+    _draw_polyline(rgb, [(63, 172), (101, 115), (121, 172), (63, 172)], 6, mint)
+    _draw_polyline(rgb, [(101, 115), (168, 111), (121, 172)], 6, mint)
+    _draw_polyline(rgb, [(193, 172), (160, 93), (181, 93)], 6, mint)
+    _draw_polyline(rgb, [(101, 115), (95, 97)], 6, mint)
+    _draw_polyline(rgb, [(79, 97), (108, 97)], 7, snow)
+    _draw_polyline(rgb, [(120, 172), (122, 172)], 10, snow)
     return rgb
 
 
