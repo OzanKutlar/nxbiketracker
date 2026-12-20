@@ -185,9 +185,18 @@ typedef struct {
     bool initialized, busy;
     WorkoutScreen screen;
     HistoryViewMode last_hist_view;
+    HistoryModal last_modal;
+    bool last_event_active;
+    bool last_paused;
+    uint16_t last_phase_index;
+    bool has_sel_pos;
     uint64_t last_ms;
     UiTransition red, green, blue, tab, events, sound, haptics, scroll, progress, pulse, grid_morph;
+    UiTransition screen_enter, modal_anim, toast_anim;
+    UiTransition home_vtab, home_mtab, hist_tab, act_metric, month_bar;
+    UiTransition sel_x, sel_y, phase_pop, quest_bar;
     UiTransition focus[SETUP_FOCUS_COUNT], preset[4];
+    char last_toast[96];
     UiPreviewCache preview_cache;
 } UiAnimator;
 

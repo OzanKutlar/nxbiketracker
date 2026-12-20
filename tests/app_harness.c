@@ -652,23 +652,81 @@ static void test_motion(void) {
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(anim.pulse.value == 0.0f);
 
-    // Verify Month (default) <-> GitHub contribution grid morph animation directly on Home Screen
+    // Verify screen-enter lift & background fade on returning to Setup, then grid/metric/selection/modal/toast animations
     w.screen = SCREEN_SETUP;
     vm.home_github_mode = false;
+    vm.activity_year = 2025;
+    vm.activity_month = 10;
+    vm.selected_date = (ActivityDate){2025, 10, 8};
     vm.now_ms = 2000;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
-    assert(!anim.busy && anim.grid_morph.value == 0.0f);
-    vm.home_github_mode = true;
-    vm.now_ms = 2016;
+    assert(anim.busy && anim.screen_enter.value == 0.0f && anim.grid_morph.value == 0.0f);
+    vm.now_ms = 2120;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
-    assert(anim.busy && anim.grid_morph.target == 1.0f);
-    vm.now_ms = 2256;
+    assert(anim.screen_enter.value > 0.5f && anim.screen_enter.value < 1.0f);
+    vm.now_ms = 2550;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.screen_enter.value == 1.0f && anim.grid_morph.value == 0.0f);
+
+    // Verify Month (default) <-> GitHub contribution grid morph + sliding view pill
+    vm.home_github_mode = true;
+    vm.now_ms = 2566;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.grid_morph.target == 1.0f && anim.home_vtab.target == 1.0f);
+    vm.now_ms = 2806;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
     assert(anim.grid_morph.value > 0.45f && anim.grid_morph.value < 0.55f);
-    vm.now_ms = 2600;
+    assert(anim.home_vtab.value == 1.0f);
+    vm.now_ms = 3100;
     ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
-    assert(!anim.busy && anim.grid_morph.value == 1.0f);
+    assert(!anim.busy && anim.grid_morph.value == 1.0f && anim.has_sel_pos);
+
+    // Verify smooth Time <-> Kcal metric cross-fade + gliding selection halo + modal + toast fade
+    float old_sx = anim.sel_x.value, old_sy = anim.sel_y.value;
+    vm.activity_metric = ACT_METRIC_KCAL;
+    vm.selected_date = (ActivityDate){2025, 10, 15};
+    snprintf(vm.status_toast, sizeof(vm.status_toast), "Saved daily goals");
+    vm.now_ms = 3116;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.act_metric.target == 1.0f && anim.toast_anim.target == 1.0f);
+    vm.now_ms = 3200;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.sel_x.value != old_sx || anim.sel_y.value != old_sy);
+    assert(anim.toast_anim.value > 0.2f && anim.toast_anim.value < 1.0f);
+    vm.now_ms = 3420;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.act_metric.value == 1.0f && anim.toast_anim.value == 1.0f);
+    vm.status_toast[0] = '\0';
+    vm.hist_modal = HIST_MODAL_DAY_DETAIL;
+    vm.now_ms = 3440;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.busy && anim.modal_anim.value == 0.0f && anim.last_toast[0] != '\0');
+    vm.now_ms = 3560;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.modal_anim.value > 0.4f && anim.toast_anim.value < 0.8f);
+    vm.now_ms = 3720;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.modal_anim.value == 1.0f && anim.toast_anim.value == 0.0f && anim.last_toast[0] == '\0');
+    vm.hist_modal = HIST_MODAL_NONE;
     vm.home_github_mode = false;
+    vm.activity_metric = ACT_METRIC_TIME;
+
+    // Verify 3-way History tab slider
+    w.screen = SCREEN_HISTORY;
+    vm.history_view = HIST_VIEW_LIST;
+    vm.now_ms = 3740;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.hist_tab.value == 0.0f);
+    vm.history_view = HIST_VIEW_GITHUB;
+    vm.now_ms = 3760;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    vm.now_ms = 3870;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(anim.hist_tab.value > 0.5f && anim.hist_tab.value < 2.0f);
+    vm.now_ms = 4020;
+    ui_render_to_buffer(pixels, UI_WIDTH, UI_HEIGHT, STRIDE, &vm, &anim);
+    assert(!anim.busy && anim.hist_tab.value == 2.0f);
+    vm.history_view = HIST_VIEW_LIST;
 
     // Render Heartbeat screen with populated waveform to exercise single-pass AA trace
     cam.running = true;

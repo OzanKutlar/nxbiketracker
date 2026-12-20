@@ -9,25 +9,18 @@
 extern void workout_ui_test_record(const UiViewModel *vm, bool is_black);
 #endif
 
+#define PI_UI 3.14159265f
+#define TWO_PI_UI 6.28318531f
+#define HALF_PI_UI 1.57079633f
+
 enum {
     // Shared touch and drawing geometry.
     LEFT_X = 32, LEFT_Y = 76, LEFT_W = 616, LEFT_H = 572,
     RIGHT_X = 668, RIGHT_Y = 76, RIGHT_W = 580, RIGHT_H = 572,
 
-    TAB_Y = 92, TAB_H = 42, TAB_W = 282,
-    TAB_Z2_X = 52, TAB_INT_X = 346,
-
-    PRESET_Y = 148, PRESET_H = 40, PRESET_W = 135, PRESET_GAP = 12,
-    PRESET_X0 = 52,
-
-    STEP_X = 52, STEP_W = 576, STEP_Y0 = 200, STEP_H = 44, STEP_DY = 52,
+    STEP_X = 52, STEP_W = 576, STEP_H = 44,
     STEP_MINUS_X = 414, STEP_BTN_W = 48, STEP_VAL_X = 468, STEP_VAL_W = 96, STEP_PLUS_X = 570,
 
-    PREVIEW_X = 52, PREVIEW_Y = 468, PREVIEW_W = 576, PREVIEW_H = 82,
-    START_X = 52, START_Y = 566, START_W = 1176, START_H = 60,
-
-    RROW_X = 688, RROW_W = 540, RROW_Y0 = 96, RROW_H = 56, RROW_DY = 67,
-    TIP_X = 688, TIP_Y = 496, TIP_W = 540, TIP_H = 54,
     HEART_ROW_Y = 166, HEART_ROW_DY = 58, HEART_BAR_Y = 590, HEART_BAR_H = 54,
     HEART_STOP_X = 698, HEART_STOP_W = 276,
 
@@ -85,7 +78,7 @@ enum {
 
     // Grid geometry inside ACT_RIGHT card (History full view)
     GRID_M_X0 = 521, GRID_M_Y0 = 192, GRID_M_COL_W = 88, GRID_M_ORB = 44, GRID_M_ROW_PITCH = 50,
-    GRID_GH_X0 = 496, GRID_GH_Y0 = 192, GRID_GH_CELL = 36, GRID_GH_GAP = 7, GRID_GH_PITCH = 43,
+    GRID_GH_X0 = 496, GRID_GH_Y0 = 192, GRID_GH_CELL = 36, GRID_GH_PITCH = 43,
 
     // Day Detail modal
     DD_X = 220, DD_Y = 66, DD_W = 840, DD_H = 574,
@@ -139,8 +132,41 @@ enum {
 typedef UiSurface Canvas;
 typedef UiRgb Rgb;
 
+typedef enum {
+    EASE_IN_OUT = 0,
+    EASE_OUT_CUBIC = 1,
+    EASE_OUT_BACK = 2,
+} UiEaseKind;
+
+typedef enum {
+    ICON_NONE = 0,
+    ICON_PLAY,
+    ICON_PAUSE,
+    ICON_SKIP,
+    ICON_STOP,
+    ICON_HEART,
+    ICON_FLAME,
+    ICON_CLOCK,
+    ICON_SPEAKER_OFF,
+    ICON_SPEAKER_LOW,
+    ICON_SPEAKER_MED,
+    ICON_SPEAKER_HIGH,
+    ICON_RUMBLE,
+    ICON_SPARK,
+    ICON_LIST,
+    ICON_CHEVRON_LEFT,
+    ICON_CHEVRON_RIGHT,
+    ICON_CHECK,
+    ICON_MOON,
+    ICON_REFRESH,
+    ICON_PLUS,
+    ICON_CALENDAR,
+    ICON_GRID,
+} UiIconKind;
+
 static const unsigned PRESET_MINUTES[] = {30, 45, 60, 90};
 
+// Preserve base phase RGB targets while layering rich atmospheric studio gradients.
 static const Rgb COL_BG_SETUP    = {22, 25, 30};
 static const Rgb COL_BG_WARMUP   = {27, 73, 101};
 static const Rgb COL_BG_ZONE2    = {27, 94, 32};
@@ -148,35 +174,35 @@ static const Rgb COL_BG_FAST     = {139, 30, 30};
 static const Rgb COL_BG_COOLDOWN = {15, 92, 92};
 static const Rgb COL_BG_PAUSED   = {54, 57, 63};
 
-static const Rgb COL_HEADER      = {14, 17, 22};
-static const Rgb COL_CARD_DARK   = {11, 13, 16};
-static const Rgb COL_INSET       = {38, 43, 51};
-static const Rgb COL_BTN         = {50, 56, 66};
-static const Rgb COL_BORDER      = {67, 75, 87};
+static const Rgb COL_HEADER      = {13, 16, 22};
+static const Rgb COL_CARD_DARK   = {17, 21, 28};
+static const Rgb COL_INSET       = {32, 38, 48};
+static const Rgb COL_BTN         = {46, 54, 67};
+static const Rgb COL_BORDER      = {72, 82, 98};
 static const Rgb COL_WHITE       = {255, 255, 255};
-static const Rgb COL_MUTED       = {183, 192, 204};
-static const Rgb COL_DIM         = {170, 180, 192};
-static const Rgb COL_GREEN       = {46, 125, 50};
-static const Rgb COL_GREEN_HI    = {102, 187, 106};
-static const Rgb COL_GREEN_LIGHT = {129, 199, 132};
-static const Rgb COL_SKY         = {79, 195, 247};
-static const Rgb COL_BLUE        = {100, 181, 246};
-static const Rgb COL_BLUE_LIGHT  = {144, 202, 249};
-static const Rgb COL_RED         = {239, 83, 80};
-static const Rgb COL_DANGER      = {183, 28, 28};
-static const Rgb COL_TEAL        = {77, 182, 172};
+static const Rgb COL_MUTED       = {182, 193, 208};
+static const Rgb COL_DIM         = {156, 168, 184};
+static const Rgb COL_GREEN       = {38, 134, 62};
+static const Rgb COL_GREEN_HI    = {74, 212, 118};
+static const Rgb COL_GREEN_LIGHT = {122, 230, 152};
+static const Rgb COL_SKY         = {56, 189, 248};
+static const Rgb COL_BLUE        = {96, 165, 250};
+static const Rgb COL_BLUE_LIGHT  = {147, 197, 253};
+static const Rgb COL_RED         = {248, 113, 113};
+static const Rgb COL_DANGER      = {185, 34, 38};
+static const Rgb COL_TEAL        = {45, 212, 191};
 static const Rgb COL_AMBER       = {245, 158, 11};
 static const Rgb COL_BLACK       = {0, 0, 0};
 
-// GitHub-style intensity ramps (matching WorkTimerApp dark palette + amber kcal ramp)
-static const Rgb COL_GRID_EMPTY   = {38, 38, 43};
-static const Rgb COL_GRID_WEEKEND = {28, 28, 32};
-static const Rgb COL_TIME_L1      = {19, 78, 46};
-static const Rgb COL_TIME_L2      = {33, 136, 78};
-static const Rgb COL_TIME_L3      = {52, 199, 123};
-static const Rgb COL_KCAL_L1      = {92, 54, 16};
-static const Rgb COL_KCAL_L2      = {184, 109, 20};
-static const Rgb COL_KCAL_L3      = {245, 158, 11};
+// GitHub-style intensity ramps (emerald time + warm amber kcal).
+static const Rgb COL_GRID_EMPTY   = {35, 40, 48};
+static const Rgb COL_GRID_WEEKEND = {26, 30, 37};
+static const Rgb COL_TIME_L1      = {20, 83, 49};
+static const Rgb COL_TIME_L2      = {34, 148, 84};
+static const Rgb COL_TIME_L3      = {52, 211, 128};
+static const Rgb COL_KCAL_L1      = {98, 56, 16};
+static const Rgb COL_KCAL_L2      = {194, 114, 18};
+static const Rgb COL_KCAL_L3      = {251, 176, 26};
 
 static uint32_t pack_rgb(Rgb c) {
     return (uint32_t)c.r | ((uint32_t)c.g << 8) | ((uint32_t)c.b << 16) | 0xFF000000u;
@@ -200,11 +226,56 @@ static float sqrtf_exact(float x) {
     return y;
 }
 
+static float sin_rad_ui(float x) {
+    int turns = (int)(x / TWO_PI_UI);
+    x -= (float)turns * TWO_PI_UI;
+    if (x > PI_UI) x -= TWO_PI_UI;
+    if (x < -PI_UI) x += TWO_PI_UI;
+    if (x > HALF_PI_UI) x = PI_UI - x;
+    else if (x < -HALF_PI_UI) x = -PI_UI - x;
+    float x2 = x * x;
+    return x * (1.0f + x2 * (-1.0f / 6.0f + x2 * (1.0f / 120.0f +
+                x2 * (-1.0f / 5040.0f + x2 * (1.0f / 362880.0f)))));
+}
+
+static float cos_rad_ui(float x) {
+    return sin_rad_ui(x + HALF_PI_UI);
+}
+
+// Returns clockwise angle fraction in [0, 1) starting from 12 o'clock.
+static float atan2_cw_top(float dx, float dy) {
+    float ax = absf(dx), ay = absf(dy);
+    if (ax < 1e-6f && ay < 1e-6f) return 0.0f;
+    float u = (ax > ay) ? (ay / ax) : (ax / ay);
+    float u2 = u * u;
+    float ang = u * (0.9998660f + u2 * (-0.3302995f + u2 * (0.1801410f +
+                     u2 * (-0.0851330f + u2 * 0.0208351f))));
+    if (ay > ax) ang = HALF_PI_UI - ang;
+    if (dx < 0.0f) ang = PI_UI - ang;
+    if (dy < 0.0f) ang = -ang;
+    float cw = (ang + HALF_PI_UI) / TWO_PI_UI;
+    if (cw < 0.0f) cw += 1.0f;
+    if (cw >= 1.0f) cw -= 1.0f;
+    return cw;
+}
+
 static Rgb mix_color(Rgb a, Rgb b, float t) {
-    t = clampf(t, 0, 1);
+    t = clampf(t, 0.0f, 1.0f);
     return (Rgb){(uint8_t)(a.r + (b.r - a.r) * t + 0.5f),
                  (uint8_t)(a.g + (b.g - a.g) * t + 0.5f),
                  (uint8_t)(a.b + (b.b - a.b) * t + 0.5f)};
+}
+
+static Rgb lighten_color(Rgb c, float amt) {
+    return mix_color(c, COL_WHITE, amt);
+}
+
+static Rgb darken_color(Rgb c, float amt) {
+    return mix_color(c, COL_BLACK, amt);
+}
+
+static uint8_t scale_alpha(uint8_t base, uint8_t alpha) {
+    return (uint8_t)(((unsigned)base * (unsigned)alpha + 127u) / 255u);
 }
 
 static void blend_pixel(Canvas *c, int x, int y, Rgb col, uint8_t alpha) {
@@ -254,62 +325,110 @@ static void fill_rect(Canvas *c, int x, int y, int w, int h, Rgb col, uint8_t al
     for (int row = y0; row < y1; row++) fill_span(c, x, x + w, row, col, alpha);
 }
 
-// A rounded rectangle has one contiguous span per row. Only the two
-// fractional pixels at the ends need coverage blending.
+static void fill_grad_rect_v(Canvas *c, int x, int y, int w, int h, Rgb top, Rgb bot, uint8_t alpha) {
+    if (w <= 0 || h <= 0 || alpha == 0) return;
+    int y0 = y < 0 ? 0 : y;
+    int y1 = (y + h) > c->h ? c->h : (y + h);
+    float denom = h > 1 ? (float)(h - 1) : 1.0f;
+    for (int row = y0; row < y1; row++) {
+        float t = (float)(row - y) / denom;
+        fill_span(c, x, x + w, row, mix_color(top, bot, t), alpha);
+    }
+}
+
+static void fill_grad_rect_h(Canvas *c, int x, int y, int w, int h, Rgb left, Rgb right, uint8_t alpha) {
+    if (w <= 0 || h <= 0 || alpha == 0) return;
+    int x0 = x < 0 ? 0 : x;
+    int x1 = (x + w) > c->w ? c->w : (x + w);
+    int y0 = y < 0 ? 0 : y;
+    int y1 = (y + h) > c->h ? c->h : (y + h);
+    float denom = w > 1 ? (float)(w - 1) : 1.0f;
+    for (int px = x0; px < x1; px++) {
+        Rgb col = mix_color(left, right, (float)(px - x) / denom);
+        for (int py = y0; py < y1; py++) blend_pixel(c, px, py, col, alpha);
+    }
+}
+
 static float corner_cut(int row, int height, float radius) {
     int edge = row < height - 1 - row ? row : height - 1 - row;
     float dy = radius - (float)edge - 0.5f;
-    if (dy <= 0) return 0;
+    if (dy <= 0.0f) return 0.0f;
     return radius - sqrtf_exact(radius * radius - dy * dy);
 }
 
 static void span_aa(Canvas *c, int y, float left, float right, Rgb col, uint8_t alpha) {
-    left = clampf(left, 0, (float)c->w);
-    right = clampf(right, 0, (float)c->w);
+    left = clampf(left, 0.0f, (float)c->w);
+    right = clampf(right, 0.0f, (float)c->w);
     if (right <= left) return;
     int x0 = (int)left, x1 = (int)right;
     if (x0 == x1) {
-        blend_pixel(c, x0, y, col, (uint8_t)((right - left) * alpha + 0.5f));
+        blend_pixel(c, x0, y, col, (uint8_t)((right - left) * (float)alpha + 0.5f));
         return;
     }
-    if (left > x0) {
-        blend_pixel(c, x0, y, col, (uint8_t)((1 - (left - x0)) * alpha + 0.5f));
+    if (left > (float)x0) {
+        blend_pixel(c, x0, y, col, (uint8_t)((1.0f - (left - (float)x0)) * (float)alpha + 0.5f));
         ++x0;
     }
     fill_span(c, x0, x1, y, col, alpha);
-    if (right > x1) blend_pixel(c, x1, y, col, (uint8_t)((right - x1) * alpha + 0.5f));
+    if (right > (float)x1) blend_pixel(c, x1, y, col, (uint8_t)((right - (float)x1) * (float)alpha + 0.5f));
 }
 
 static void fill_round_rect(Canvas *c, int x, int y, int w, int h, float r, Rgb col, uint8_t alpha) {
     if (w <= 0 || h <= 0 || !alpha) return;
-    r = clampf(r, 0, 0.5f * (w < h ? w : h));
+    r = clampf(r, 0.0f, 0.5f * (float)(w < h ? w : h));
     int rows = (int)(r + 0.499f);
     for (int row = 0; row < rows; ++row) {
         float cut = corner_cut(row, h, r);
-        span_aa(c, y + row, x + cut, x + w - cut, col, alpha);
-        span_aa(c, y + h - row - 1, x + cut, x + w - cut, col, alpha);
+        span_aa(c, y + row, (float)x + cut, (float)(x + w) - cut, col, alpha);
+        span_aa(c, y + h - row - 1, (float)x + cut, (float)(x + w) - cut, col, alpha);
     }
     fill_rect(c, x, y + rows, w, h - rows * 2, col, alpha);
+}
+
+static void fill_grad_round_rect_v(Canvas *c, int x, int y, int w, int h, float r,
+                                   Rgb top, Rgb bot, uint8_t alpha) {
+    if (w <= 0 || h <= 0 || !alpha) return;
+    r = clampf(r, 0.0f, 0.5f * (float)(w < h ? w : h));
+    float denom = h > 1 ? (float)(h - 1) : 1.0f;
+    for (int row = 0; row < h; ++row) {
+        int py = y + row;
+        if (py < 0 || py >= c->h) continue;
+        float cut = corner_cut(row, h, r);
+        Rgb col = mix_color(top, bot, (float)row / denom);
+        span_aa(c, py, (float)x + cut, (float)(x + w) - cut, col, alpha);
+    }
 }
 
 static void stroke_round_rect(Canvas *c, int x, int y, int w, int h, float r, int thick,
                               Rgb col, uint8_t alpha) {
     if (w <= 0 || h <= 0 || thick <= 0 || !alpha) return;
-    r = clampf(r, 0, 0.5f * (w < h ? w : h));
+    r = clampf(r, 0.0f, 0.5f * (float)(w < h ? w : h));
     if (2 * thick >= w || 2 * thick >= h) {
         fill_round_rect(c, x, y, w, h, r, col, alpha);
         return;
     }
-    float inner_r = r > thick ? r - thick : 0;
+    float inner_r = r > (float)thick ? r - (float)thick : 0.0f;
     for (int row = 0; row < h; ++row) {
         float cut = corner_cut(row, h, r);
         if (row < thick || row >= h - thick) {
-            span_aa(c, y + row, x + cut, x + w - cut, col, alpha);
+            span_aa(c, y + row, (float)x + cut, (float)(x + w) - cut, col, alpha);
         } else {
-            float inner = thick + corner_cut(row - thick, h - 2 * thick, inner_r);
-            span_aa(c, y + row, x + cut, x + inner, col, alpha);
-            span_aa(c, y + row, x + w - inner, x + w - cut, col, alpha);
+            float inner = (float)thick + corner_cut(row - thick, h - 2 * thick, inner_r);
+            span_aa(c, y + row, (float)x + cut, (float)x + inner, col, alpha);
+            span_aa(c, y + row, (float)(x + w) - inner, (float)(x + w) - cut, col, alpha);
         }
+    }
+}
+
+static void draw_glow_round_rect(Canvas *c, int x, int y, int w, int h, float r, Rgb col, uint8_t strength) {
+    if (strength < 4 || w <= 0 || h <= 0) return;
+    static const int SPREADS[3] = {6, 4, 2};
+    static const uint8_t WEIGHTS[3] = {24, 46, 84};
+    for (int i = 0; i < 3; ++i) {
+        int sp = SPREADS[i];
+        uint8_t a = scale_alpha(WEIGHTS[i], strength);
+        if (a > 0)
+            stroke_round_rect(c, x - sp, y - sp, w + sp * 2, h + sp * 2, r + (float)sp, 2, col, a);
     }
 }
 
@@ -334,64 +453,486 @@ static void fill_circle_aa(Canvas *c, float cx, float cy, float r, Rgb col, uint
     }
 }
 
+static void draw_line_aa(Canvas *c, float x0, float y0, float x1, float y1, float rad, Rgb col, uint8_t alpha) {
+    if (rad <= 0.05f || alpha == 0) return;
+    float minx = (x0 < x1 ? x0 : x1) - rad - 1.5f;
+    float maxx = (x0 > x1 ? x0 : x1) + rad + 2.0f;
+    float miny = (y0 < y1 ? y0 : y1) - rad - 1.5f;
+    float maxy = (y0 > y1 ? y0 : y1) + rad + 2.0f;
+    int ix0 = minx < 0.0f ? 0 : (int)minx;
+    int iy0 = miny < 0.0f ? 0 : (int)miny;
+    int ix1 = maxx > (float)c->w ? c->w : (int)maxx;
+    int iy1 = maxy > (float)c->h ? c->h : (int)maxy;
+    float vx = x1 - x0, vy = y1 - y0;
+    float len2 = vx * vx + vy * vy;
+    float cutoff = rad + 0.7f;
+    float cutoff2 = cutoff * cutoff;
+    for (int py = iy0; py < iy1; py++) {
+        float fy = (float)py + 0.5f;
+        for (int px = ix0; px < ix1; px++) {
+            float fx = (float)px + 0.5f;
+            float wx = fx - x0, wy = fy - y0;
+            float t = len2 > 1e-6f ? clampf((wx * vx + wy * vy) / len2, 0.0f, 1.0f) : 0.0f;
+            float dx = wx - t * vx, dy = wy - t * vy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 >= cutoff2) continue;
+            float cov = clampf(0.5f - (sqrtf_exact(d2) - rad), 0.0f, 1.0f);
+            if (cov > 0.002f) blend_pixel(c, px, py, col, (uint8_t)(cov * (float)alpha + 0.5f));
+        }
+    }
+}
+
+// Single-pass anti-aliased circular arc with rounded endcaps (clockwise from 12 o'clock).
+static void draw_arc_aa(Canvas *c, float cx, float cy, float radius, float half_w,
+                        float start_frac, float sweep_frac, Rgb col, uint8_t alpha) {
+    if (!c || !c->fb || radius <= 0.5f || half_w <= 0.1f || sweep_frac <= 0.0005f || alpha == 0) return;
+    sweep_frac = clampf(sweep_frac, 0.0f, 1.0f);
+    while (start_frac < 0.0f) start_frac += 1.0f;
+    while (start_frac >= 1.0f) start_frac -= 1.0f;
+    float r_out = radius + half_w + 1.0f;
+    float r_in = radius - half_w - 1.0f;
+    if (r_in < 0.0f) r_in = 0.0f;
+    float r_out2 = r_out * r_out, r_in2 = r_in * r_in;
+    float cap_cut = half_w + 0.8f;
+    float cap_cut2 = cap_cut * cap_cut;
+    bool full = sweep_frac >= 0.999f;
+    float a0 = start_frac * TWO_PI_UI - HALF_PI_UI;
+    float a1 = (start_frac + sweep_frac) * TWO_PI_UI - HALF_PI_UI;
+    float sx = cx + radius * cos_rad_ui(a0), sy = cy + radius * sin_rad_ui(a0);
+    float ex = cx + radius * cos_rad_ui(a1), ey = cy + radius * sin_rad_ui(a1);
+    int ix0 = (int)(cx - r_out) - 1, ix1 = (int)(cx + r_out) + 2;
+    int iy0 = (int)(cy - r_out) - 1, iy1 = (int)(cy + r_out) + 2;
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > c->w) ix1 = c->w;
+    if (iy1 > c->h) iy1 = c->h;
+    for (int py = iy0; py < iy1; py++) {
+        float fy = (float)py + 0.5f;
+        float dy = fy - cy;
+        for (int px = ix0; px < ix1; px++) {
+            float fx = (float)px + 0.5f;
+            float dx = fx - cx;
+            float d2 = dx * dx + dy * dy;
+            if (d2 > r_out2 || d2 < r_in2) continue;
+            float dist;
+            if (full) {
+                dist = absf(sqrtf_exact(d2) - radius);
+            } else {
+                float ang = atan2_cw_top(dx, dy);
+                float rel = ang - start_frac;
+                if (rel < 0.0f) rel += 1.0f;
+                if (rel <= sweep_frac) {
+                    dist = absf(sqrtf_exact(d2) - radius);
+                } else {
+                    float ds2 = (fx - sx) * (fx - sx) + (fy - sy) * (fy - sy);
+                    float de2 = (fx - ex) * (fx - ex) + (fy - ey) * (fy - ey);
+                    float m2 = ds2 < de2 ? ds2 : de2;
+                    if (m2 >= cap_cut2) continue;
+                    dist = sqrtf_exact(m2);
+                }
+            }
+            float cov = clampf(0.5f - (dist - half_w), 0.0f, 1.0f);
+            if (cov > 0.002f) blend_pixel(c, px, py, col, (uint8_t)(cov * (float)alpha + 0.5f));
+        }
+    }
+}
+
+static void draw_text_centered_shadow(Canvas *c, int cx, int y, const char *text, int px_h,
+                                      UiFontWeight weight, Rgb col, uint8_t alpha,
+                                      bool tabular, uint8_t shadow_a) {
+    if (shadow_a > 0 && alpha > 0) {
+        ui_font_draw_centered(c, cx, y + 2, text, px_h, weight, COL_BLACK,
+                              scale_alpha(shadow_a, alpha), tabular);
+    }
+    ui_font_draw_centered(c, cx, y, text, px_h, weight, col, alpha, tabular);
+}
+
+// --- Custom Anti-Aliased Vector Icons ---
+
+static void draw_play_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    float x0 = cx - 0.34f * s, y0 = cy - 0.44f * s;
+    float x1 = cx - 0.34f * s, y1 = cy + 0.44f * s;
+    float x2 = cx + 0.46f * s, y2 = cy;
+    int ix0 = (int)(x0 - 2.0f), ix1 = (int)(x2 + 2.5f);
+    int iy0 = (int)(y0 - 2.0f), iy1 = (int)(y1 + 2.5f);
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > c->w) ix1 = c->w;
+    if (iy1 > c->h) iy1 = c->h;
+    float e1x = x2 - x0, e1y = y2 - y0;
+    float l1 = sqrtf_exact(e1x * e1x + e1y * e1y);
+    float n1x = e1y / l1, n1y = -e1x / l1;
+    float e2x = x1 - x2, e2y = y1 - y2;
+    float l2 = sqrtf_exact(e2x * e2x + e2y * e2y);
+    float n2x = e2y / l2, n2y = -e2x / l2;
+    for (int py = iy0; py < iy1; py++) {
+        float fy = (float)py + 0.5f;
+        for (int px = ix0; px < ix1; px++) {
+            float fx = (float)px + 0.5f;
+            float d0 = x0 - fx;
+            float d1 = (fx - x0) * n1x + (fy - y0) * n1y;
+            float d2 = (fx - x2) * n2x + (fy - y2) * n2y;
+            float d = d0 > d1 ? d0 : d1;
+            if (d2 > d) d = d2;
+            float cov = clampf(0.5f - d, 0.0f, 1.0f);
+            if (cov > 0.002f) blend_pixel(c, px, py, col, (uint8_t)(cov * (float)alpha + 0.5f));
+        }
+    }
+}
+
+static void draw_pause_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    int bw = (int)(s * 0.24f + 0.5f);
+    if (bw < 3) bw = 3;
+    int bh = (int)(s * 0.84f + 0.5f);
+    int gap = (int)(s * 0.16f + 0.5f);
+    if (gap < 2) gap = 2;
+    int y = (int)(cy - (float)bh * 0.5f + 0.5f);
+    fill_round_rect(c, (int)(cx + 0.5f) - gap / 2 - bw, y, bw, bh, 1.8f, col, alpha);
+    fill_round_rect(c, (int)(cx + 0.5f) + (gap + 1) / 2, y, bw, bh, 1.8f, col, alpha);
+}
+
+static void draw_skip_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    draw_play_icon(c, cx - 0.14f * s, cy, s * 0.86f, col, alpha);
+    int bw = (int)(s * 0.17f + 0.5f);
+    if (bw < 2) bw = 2;
+    int bh = (int)(s * 0.78f + 0.5f);
+    fill_round_rect(c, (int)(cx + 0.26f * s), (int)(cy - (float)bh * 0.5f + 0.5f), bw, bh, 1.5f, col, alpha);
+}
+
+static void draw_stop_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    int sz = (int)(s * 0.76f + 0.5f);
+    fill_round_rect(c, (int)(cx - (float)sz * 0.5f + 0.5f), (int)(cy - (float)sz * 0.5f + 0.5f),
+                    sz, sz, 2.5f, col, alpha);
+}
+
+static void draw_heart_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    if (s <= 1.0f || alpha == 0) return;
+    int ix0 = (int)(cx - s * 0.8f) - 1, ix1 = (int)(cx + s * 0.8f) + 2;
+    int iy0 = (int)(cy - s * 0.7f) - 1, iy1 = (int)(cy + s * 0.7f) + 2;
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > c->w) ix1 = c->w;
+    if (iy1 > c->h) iy1 = c->h;
+    for (int py = iy0; py < iy1; py++) {
+        float fy = (float)py + 0.5f;
+        float y = (cy + 0.55f * s - fy) / s;
+        for (int px = ix0; px < ix1; px++) {
+            float fx = (float)px + 0.5f;
+            float x = absf((fx - cx) / s);
+            float d;
+            if (y + x > 1.0f) {
+                float dx = x - 0.25f, dy = y - 0.75f;
+                d = sqrtf_exact(dx * dx + dy * dy) - 0.35355339f;
+            } else {
+                float d1 = x * x + (y - 1.0f) * (y - 1.0f);
+                float m = 0.5f * (x + y);
+                if (m < 0.0f) m = 0.0f;
+                float d2 = (x - m) * (x - m) + (y - m) * (y - m);
+                float sign = (x - y) >= 0.0f ? 1.0f : -1.0f;
+                d = sqrtf_exact(d1 < d2 ? d1 : d2) * sign;
+            }
+            float cov = clampf(0.5f - d * s, 0.0f, 1.0f);
+            if (cov > 0.002f) blend_pixel(c, px, py, col, (uint8_t)(cov * (float)alpha + 0.5f));
+        }
+    }
+}
+
+static void draw_flame_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    if (s <= 1.0f || alpha == 0) return;
+    int ix0 = (int)(cx - s * 0.6f) - 1, ix1 = (int)(cx + s * 0.6f) + 2;
+    int iy0 = (int)(cy - s * 0.65f) - 1, iy1 = (int)(cy + s * 0.65f) + 2;
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > c->w) ix1 = c->w;
+    if (iy1 > c->h) iy1 = c->h;
+    Rgb core = lighten_color(col, 0.55f);
+    for (int py = iy0; py < iy1; py++) {
+        float fy = (float)py + 0.5f;
+        float t = ((fy - cy) / s + 0.52f) / 1.02f;
+        if (t < -0.08f || t > 1.08f) continue;
+        float tc = clampf(t, 0.0f, 1.0f);
+        float hw = 0.39f * 2.598f * tc * sqrtf_exact(1.0f - tc);
+        float v_cov = clampf(t * s * 1.1f + 0.4f, 0.0f, 1.0f) *
+                      clampf((1.0f - t) * s * 1.1f + 0.4f, 0.0f, 1.0f);
+        for (int px = ix0; px < ix1; px++) {
+            float fx = (float)px + 0.5f;
+            float u = absf((fx - cx) / s);
+            float h_cov = clampf(0.5f - (u - hw) * s, 0.0f, 1.0f);
+            float cov = h_cov * v_cov;
+            if (cov <= 0.002f) continue;
+            float ic = clampf(1.0f - sqrtf_exact(u * u * 5.0f + (tc - 0.72f) * (tc - 0.72f) * 8.0f), 0.0f, 1.0f);
+            blend_pixel(c, px, py, mix_color(col, core, ic * 0.75f), (uint8_t)(cov * (float)alpha + 0.5f));
+        }
+    }
+}
+
+static void draw_clock_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    float r = s * 0.44f;
+    draw_arc_aa(c, cx, cy, r, 1.05f, 0.0f, 1.0f, col, alpha);
+    draw_line_aa(c, cx, cy, cx, cy - r * 0.58f, 0.95f, col, alpha);
+    draw_line_aa(c, cx, cy, cx + r * 0.46f, cy + r * 0.14f, 0.95f, col, alpha);
+}
+
+static void draw_speaker_icon(Canvas *c, float cx, float cy, float s, int level, Rgb col, uint8_t alpha) {
+    int bx = (int)(cx - 0.46f * s);
+    int by = (int)(cy - 0.18f * s);
+    int bw = (int)(0.24f * s + 0.5f);
+    int bh = (int)(0.36f * s + 0.5f);
+    if (bw < 3) bw = 3;
+    if (bh < 5) bh = 5;
+    fill_round_rect(c, bx, by, bw, bh, 1.0f, col, alpha);
+    draw_line_aa(c, cx - 0.24f * s, cy - 0.16f * s, cx + 0.02f * s, cy - 0.38f * s, 1.2f, col, alpha);
+    draw_line_aa(c, cx - 0.24f * s, cy + 0.16f * s, cx + 0.02f * s, cy + 0.38f * s, 1.2f, col, alpha);
+    draw_line_aa(c, cx + 0.02f * s, cy - 0.36f * s, cx + 0.02f * s, cy + 0.36f * s, 1.2f, col, alpha);
+    if (level <= 0) {
+        draw_line_aa(c, cx + 0.16f * s, cy - 0.22f * s, cx + 0.48f * s, cy + 0.22f * s, 1.15f, COL_RED, alpha);
+        draw_line_aa(c, cx + 0.48f * s, cy - 0.22f * s, cx + 0.16f * s, cy + 0.22f * s, 1.15f, COL_RED, alpha);
+    } else {
+        for (int i = 0; i < level && i < 3; ++i) {
+            float rr = s * (0.24f + 0.15f * (float)i);
+            draw_arc_aa(c, cx + 0.02f * s, cy, rr, 0.9f, 0.15f, 0.20f, col, alpha);
+        }
+    }
+}
+
+static void draw_rumble_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    int rw = (int)(s * 0.36f + 0.5f);
+    int rh = (int)(s * 0.68f + 0.5f);
+    if (rw < 4) rw = 4;
+    if (rh < 8) rh = 8;
+    fill_round_rect(c, (int)(cx - (float)rw * 0.5f + 0.5f), (int)(cy - (float)rh * 0.5f + 0.5f),
+                    rw, rh, 2.5f, col, alpha);
+    draw_arc_aa(c, cx + 0.14f * s, cy, s * 0.32f, 0.95f, 0.15f, 0.20f, col, alpha);
+    draw_arc_aa(c, cx - 0.14f * s, cy, s * 0.32f, 0.95f, 0.65f, 0.20f, col, alpha);
+}
+
+static void draw_spark_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    float r = s * 0.46f;
+    draw_line_aa(c, cx, cy - r, cx, cy + r, 1.25f, col, alpha);
+    draw_line_aa(c, cx - r, cy, cx + r, cy, 1.25f, col, alpha);
+    float d = r * 0.58f;
+    draw_line_aa(c, cx - d, cy - d, cx + d, cy + d, 0.95f, col, scale_alpha(200, alpha));
+    draw_line_aa(c, cx + d, cy - d, cx - d, cy + d, 0.95f, col, scale_alpha(200, alpha));
+    fill_circle_aa(c, cx, cy, s * 0.16f, col, alpha);
+}
+
+static void draw_list_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    float x0 = cx - 0.42f * s, x1 = cx + 0.44f * s;
+    for (int i = -1; i <= 1; ++i) {
+        float ly = cy + (float)i * 0.30f * s;
+        fill_circle_aa(c, x0, ly, 1.3f, col, alpha);
+        draw_line_aa(c, x0 + 0.24f * s, ly, x1, ly, 1.05f, col, alpha);
+    }
+}
+
+static void draw_chevron_icon(Canvas *c, float cx, float cy, float s, bool right, Rgb col, uint8_t alpha) {
+    float dx = right ? 0.20f * s : -0.20f * s;
+    draw_line_aa(c, cx - dx, cy - 0.36f * s, cx + dx, cy, 1.35f, col, alpha);
+    draw_line_aa(c, cx + dx, cy, cx - dx, cy + 0.36f * s, 1.35f, col, alpha);
+}
+
+static void draw_check_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    draw_line_aa(c, cx - 0.38f * s, cy + 0.02f * s, cx - 0.08f * s, cy + 0.32f * s, s * 0.105f, col, alpha);
+    draw_line_aa(c, cx - 0.08f * s, cy + 0.32f * s, cx + 0.42f * s, cy - 0.28f * s, s * 0.105f, col, alpha);
+}
+
+static void draw_moon_icon(Canvas *c, float cx, float cy, float r, Rgb col, uint8_t alpha) {
+    int ix0 = (int)(cx - r) - 2, ix1 = (int)(cx + r) + 2;
+    int iy0 = (int)(cy - r) - 2, iy1 = (int)(cy + r) + 2;
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > c->w) ix1 = c->w;
+    if (iy1 > c->h) iy1 = c->h;
+    float ox = cx + 0.38f * r, oy = cy - 0.22f * r, cut_r = r * 0.84f;
+    for (int py = iy0; py < iy1; py++) {
+        float fy = (float)py + 0.5f;
+        for (int px = ix0; px < ix1; px++) {
+            float fx = (float)px + 0.5f;
+            float d1 = sqrtf_exact((fx - cx) * (fx - cx) + (fy - cy) * (fy - cy)) - r;
+            float d2 = cut_r - sqrtf_exact((fx - ox) * (fx - ox) + (fy - oy) * (fy - oy));
+            float d = d1 > d2 ? d1 : d2;
+            float cov = clampf(0.5f - d, 0.0f, 1.0f);
+            if (cov > 0.002f) blend_pixel(c, px, py, col, (uint8_t)(cov * (float)alpha + 0.5f));
+        }
+    }
+}
+
+static void draw_bolt_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    draw_line_aa(c, cx + 0.12f * s, cy - 0.44f * s, cx - 0.18f * s, cy + 0.02f * s, 1.0f, col, alpha);
+    draw_line_aa(c, cx - 0.18f * s, cy + 0.02f * s, cx + 0.16f * s, cy + 0.02f * s, 1.0f, col, alpha);
+    draw_line_aa(c, cx + 0.16f * s, cy + 0.02f * s, cx - 0.12f * s, cy + 0.44f * s, 1.0f, col, alpha);
+}
+
+static void draw_refresh_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    float r = s * 0.36f;
+    draw_arc_aa(c, cx, cy, r, 1.15f, 0.08f, 0.74f, col, alpha);
+    draw_line_aa(c, cx + 0.16f * s, cy - 0.36f * s, cx + 0.36f * s, cy - 0.18f * s, 1.1f, col, alpha);
+    draw_line_aa(c, cx + 0.36f * s, cy - 0.18f * s, cx + 0.10f * s, cy - 0.12f * s, 1.1f, col, alpha);
+}
+
+static void draw_plus_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    float r = s * 0.38f;
+    draw_line_aa(c, cx - r, cy, cx + r, cy, 1.25f, col, alpha);
+    draw_line_aa(c, cx, cy - r, cx, cy + r, 1.25f, col, alpha);
+}
+
+static void draw_calendar_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    int w = (int)(s * 0.84f + 0.5f), h = (int)(s * 0.78f + 0.5f);
+    int x = (int)(cx - (float)w * 0.5f + 0.5f), y = (int)(cy - (float)h * 0.5f + 0.5f);
+    stroke_round_rect(c, x, y, w, h, 2.5f, 1, col, alpha);
+    fill_rect(c, x + 1, y + 3, w - 2, 2, col, alpha);
+    fill_rect(c, x + 3, y + 7, 2, 2, col, alpha);
+    fill_rect(c, x + w - 5, y + 7, 2, 2, col, alpha);
+}
+
+static void draw_grid_icon(Canvas *c, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    int cell = (int)(s * 0.24f + 0.5f);
+    if (cell < 3) cell = 3;
+    int pitch = cell + 2;
+    int x0 = (int)(cx - (float)(pitch + cell / 2) + 0.5f);
+    int y0 = (int)(cy - (float)(pitch + cell / 2) + 0.5f);
+    for (int r = 0; r < 3; ++r) {
+        for (int cl = 0; cl < 3; ++cl) {
+            uint8_t ca = ((r + cl) % 2 == 0) ? alpha : scale_alpha(150, alpha);
+            fill_round_rect(c, x0 + cl * pitch, y0 + r * pitch, cell, cell, 1.0f, col, ca);
+        }
+    }
+}
+
+static void draw_ui_icon(Canvas *c, UiIconKind icon, float cx, float cy, float s, Rgb col, uint8_t alpha) {
+    switch (icon) {
+    case ICON_PLAY: draw_play_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_PAUSE: draw_pause_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_SKIP: draw_skip_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_STOP: draw_stop_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_HEART: draw_heart_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_FLAME: draw_flame_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_CLOCK: draw_clock_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_SPEAKER_OFF: draw_speaker_icon(c, cx, cy, s, 0, col, alpha); break;
+    case ICON_SPEAKER_LOW: draw_speaker_icon(c, cx, cy, s, 1, col, alpha); break;
+    case ICON_SPEAKER_MED: draw_speaker_icon(c, cx, cy, s, 2, col, alpha); break;
+    case ICON_SPEAKER_HIGH: draw_speaker_icon(c, cx, cy, s, 3, col, alpha); break;
+    case ICON_RUMBLE: draw_rumble_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_SPARK: draw_spark_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_LIST: draw_list_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_CHEVRON_LEFT: draw_chevron_icon(c, cx, cy, s, false, col, alpha); break;
+    case ICON_CHEVRON_RIGHT: draw_chevron_icon(c, cx, cy, s, true, col, alpha); break;
+    case ICON_CHECK: draw_check_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_MOON: draw_moon_icon(c, cx, cy, s * 0.44f, col, alpha); break;
+    case ICON_REFRESH: draw_refresh_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_PLUS: draw_plus_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_CALENDAR: draw_calendar_icon(c, cx, cy, s, col, alpha); break;
+    case ICON_GRID: draw_grid_icon(c, cx, cy, s, col, alpha); break;
+    default: break;
+    }
+}
+
+static void draw_ambient_backdrop(Canvas *c, Rgb base, bool is_tracker) {
+    Rgb top = lighten_color(base, is_tracker ? 0.08f : 0.04f);
+    Rgb bot = darken_color(base, is_tracker ? 0.48f : 0.42f);
+    fill_grad_rect_v(c, 0, 0, c->w, c->h, top, bot, 255);
+    // Fast scanline-friendly concentric atmospheric glow.
+    Rgb glow = is_tracker ? lighten_color(base, 0.38f) : (Rgb){38, 128, 82};
+    int gx = c->w / 2;
+    int gy = is_tracker ? 276 : 110;
+    static const int RADS[4] = {340, 250, 170, 96};
+    static const uint8_t ALPHAS[4] = {10, 14, 16, 14};
+    for (int i = 0; i < 4; ++i) {
+        int r = RADS[i];
+        uint8_t a = is_tracker ? (uint8_t)(ALPHAS[i] + 6u) : ALPHAS[i];
+        fill_round_rect(c, gx - r, gy - r, r * 2, r * 2, (float)r, glow, a);
+    }
+}
+
 static void panel(Canvas *c, int x, int y, int w, int h, int r, Rgb bg) {
-    // Narrow rings keep the shadow outside the opaque panel.
     for (int i = 5; i >= 1; --i) {
         int spread = 2 * i;
-        stroke_round_rect(c, x - spread, y - i, w + 2 * spread, h + 2 * spread,
-                          r + spread, 3, COL_BLACK, (uint8_t)(8 * (6 - i)));
+        stroke_round_rect(c, x - spread, y - i + 2, w + 2 * spread, h + 2 * spread,
+                          (float)(r + spread), 3, COL_BLACK, (uint8_t)(7 * (6 - i)));
     }
-    fill_round_rect(c, x, y, w, h, r, bg, 255);
-    stroke_round_rect(c, x, y, w, h, r, 1, COL_WHITE, 28);
+    fill_grad_round_rect_v(c, x, y, w, h, (float)r, lighten_color(bg, 0.035f), darken_color(bg, 0.16f), 255);
+    stroke_round_rect(c, x, y, w, h, (float)r, 1, COL_WHITE, 30);
+    if (w > r * 2 + 4) fill_span(c, x + r, x + w - r, y + 1, COL_WHITE, 26);
 }
 
 static void group_box(Canvas *c, int x, int y, int w, int h) {
-    fill_round_rect(c, x, y, w, h, 10, (Rgb){23, 25, 28}, 255);
-    stroke_round_rect(c, x, y, w, h, 10, 1, COL_WHITE, 26);
+    fill_grad_round_rect_v(c, x, y, w, h, 10.0f, (Rgb){27, 32, 41}, (Rgb){20, 24, 31}, 255);
+    stroke_round_rect(c, x, y, w, h, 10.0f, 1, COL_WHITE, 24);
+    if (w > 24) fill_span(c, x + 10, x + w - 10, y + 1, COL_WHITE, 18);
+}
+
+static void action_icon(Canvas *c, int x, int y, int w, int h, UiIconKind icon,
+                        const char *label, Rgb bg, int px) {
+    fill_grad_round_rect_v(c, x, y, w, h, 9.0f, lighten_color(bg, 0.09f), darken_color(bg, 0.14f), 255);
+    stroke_round_rect(c, x, y, w, h, 9.0f, 1, COL_WHITE, 38);
+    if (w > 20) fill_span(c, x + 9, x + w - 9, y + 1, COL_WHITE, 36);
+    UiFontWeight weight = px > 20 ? UI_FONT_BOLD : UI_FONT_SEMIBOLD;
+    if (icon != ICON_NONE && label && label[0]) {
+        float isz = (float)px * 0.92f;
+        int gap = px >= 20 ? 10 : 7;
+        int tw = ui_font_measure(label, px, weight, false);
+        int total = (int)isz + gap + tw;
+        int sx = x + (w - total) / 2;
+        draw_ui_icon(c, icon, (float)sx + isz * 0.5f, (float)y + (float)h * 0.5f, isz, COL_WHITE, 250);
+        ui_font_draw(c, sx + (int)isz + gap, y + (h - px) / 2 + 1, label, px, weight, COL_WHITE, 255, 0, false);
+    } else if (icon != ICON_NONE) {
+        draw_ui_icon(c, icon, (float)x + (float)w * 0.5f, (float)y + (float)h * 0.5f,
+                     (float)px * 0.95f, COL_WHITE, 250);
+    } else if (label && label[0]) {
+        ui_font_draw_centered(c, x + w / 2, y + (h - px) / 2 + 1, label, px, weight, COL_WHITE, 255, false);
+    }
 }
 
 static void action(Canvas *c, int x, int y, int w, int h, const char *label, Rgb bg, int px) {
-    fill_round_rect(c, x, y, w, h, 8, bg, 255);
-    stroke_round_rect(c, x, y, w, h, 8, 1, COL_WHITE, 34);
-    ui_font_draw_centered(c, x + w / 2, y + (h - px) / 2 + 1, label, px,
-                          px > 20 ? UI_FONT_BOLD : UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    action_icon(c, x, y, w, h, ICON_NONE, label, bg, px);
 }
 
 static void draw_battery(Canvas *c, int right_x, int y, const UiViewModel *vm) {
     if (!vm || !vm->has_battery) return;
-    enum { BODY_W = 42, BODY_H = 20, NUB_W = 4 };
+    enum { BODY_W = 44, BODY_H = 20, NUB_W = 4 };
     int bx = right_x - (BODY_W + NUB_W);
     uint8_t pct = vm->battery_pct > 100 ? 100 : vm->battery_pct;
 
     char pct_buf[8];
     snprintf(pct_buf, sizeof(pct_buf), "%u%%", (unsigned)pct);
-    int tw = ui_font_measure(pct_buf, 18, UI_FONT_SEMIBOLD, false);
-    ui_font_draw(c, bx - 10 - tw, y + 1, pct_buf, 18, UI_FONT_SEMIBOLD, COL_WHITE, 235, 0, false);
+    int tw = ui_font_measure(pct_buf, 17, UI_FONT_SEMIBOLD, true);
+    ui_font_draw(c, bx - 10 - tw, y + 2, pct_buf, 17, UI_FONT_SEMIBOLD, COL_WHITE, 235, 0, true);
 
     Rgb fill = COL_GREEN_HI;
     if (vm->charging) fill = COL_SKY;
     else if (pct <= 10) fill = COL_RED;
     else if (pct <= 20) fill = COL_AMBER;
 
-    fill_round_rect(c, bx, y, BODY_W, BODY_H, 5.0f, COL_INSET, 230);
-    stroke_round_rect(c, bx, y, BODY_W, BODY_H, 5.0f, 2, COL_MUTED, 220);
-    fill_round_rect(c, bx + BODY_W, y + 5, NUB_W, 10, 2.0f, COL_MUTED, 220);
+    if (!vm->charging && pct <= 20) {
+        draw_glow_round_rect(c, bx, y, BODY_W, BODY_H, 5.0f, fill, 120);
+    }
+    fill_round_rect(c, bx, y, BODY_W, BODY_H, 5.0f, COL_INSET, 235);
+    stroke_round_rect(c, bx, y, BODY_W, BODY_H, 5.0f, 2, COL_MUTED, 215);
+    fill_round_rect(c, bx + BODY_W, y + 5, NUB_W, 10, 2.0f, COL_MUTED, 215);
 
     int max_fw = BODY_W - 8;
     int fw = (max_fw * (int)pct + 50) / 100;
     if (pct > 0 && fw < 3) fw = 3;
-    if (fw > 0) fill_round_rect(c, bx + 4, y + 4, fw, BODY_H - 8, 2.5f, fill, 240);
+    if (fw > 0) {
+        fill_grad_round_rect_v(c, bx + 4, y + 4, fw, BODY_H - 8, 2.5f,
+                               lighten_color(fill, 0.16f), darken_color(fill, 0.10f), 245);
+    }
+    if (vm->charging) {
+        draw_bolt_icon(c, (float)bx + (float)BODY_W * 0.5f, (float)y + (float)BODY_H * 0.5f, 13.0f, COL_WHITE, 255);
+    }
 }
 
 static int draw_button_hint(Canvas *c, int x, int y, const char *glyph, const char *label, Rgb badge_col) {
-    int gw = ui_font_measure(glyph, 16, UI_FONT_BOLD, false);
+    int gw = ui_font_measure(glyph, 15, UI_FONT_BOLD, false);
     int pill_w = gw + 18;
-    if (pill_w < 30) pill_w = 30;
-    fill_round_rect(c, x, y, pill_w, 30, 15, badge_col, 42);
-    stroke_round_rect(c, x, y, pill_w, 30, 15, 1, badge_col, 150);
-    ui_font_draw_centered(c, x + pill_w / 2, y + 7, glyph, 16, UI_FONT_BOLD, badge_col, 255, false);
-    ui_font_draw(c, x + pill_w + 9, y + 6, label, 18, UI_FONT_SEMIBOLD, COL_MUTED, 245, 0, false);
-    return x + pill_w + 9 + ui_font_measure(label, 18, UI_FONT_SEMIBOLD, false) + 22;
+    if (pill_w < 28) pill_w = 28;
+    fill_grad_round_rect_v(c, x, y, pill_w, 28, 14.0f,
+                           mix_color(COL_HEADER, badge_col, 0.24f),
+                           mix_color(COL_HEADER, badge_col, 0.14f), 255);
+    stroke_round_rect(c, x, y, pill_w, 28, 14.0f, 1, badge_col, 165);
+    ui_font_draw_centered(c, x + pill_w / 2, y + 7, glyph, 15, UI_FONT_BOLD, lighten_color(badge_col, 0.18f), 255, false);
+    ui_font_draw(c, x + pill_w + 8, y + 6, label, 17, UI_FONT_SEMIBOLD, COL_MUTED, 245, 0, false);
+    return x + pill_w + 8 + ui_font_measure(label, 17, UI_FONT_SEMIBOLD, false) + 20;
 }
 
 static Rgb target_bg_color(const WorkoutState *w) {
@@ -409,15 +950,25 @@ static Rgb target_bg_color(const WorkoutState *w) {
     }
 }
 
-// Keep all visual timing local to the renderer. Interruptions start from
-// the visible value, even when the user changes direction mid-transition.
-static float ease(float t) {
-    t = clampf(t, 0, 1);
-    return t * t * (3 - 2 * t);
+// Expressive easing curves: symmetric cubic S-curve, snappy ease-out, subtle spring back.
+static float ease_curve(float t, UiEaseKind kind) {
+    t = clampf(t, 0.0f, 1.0f);
+    if (kind == EASE_OUT_CUBIC) {
+        float u = 1.0f - t;
+        return 1.0f - u * u * u;
+    }
+    if (kind == EASE_OUT_BACK) {
+        float u = t - 1.0f;
+        const float s = 1.15f;
+        return 1.0f + u * u * ((s + 1.0f) * u + s);
+    }
+    if (t < 0.5f) return 4.0f * t * t * t;
+    float u = 1.0f - t;
+    return 1.0f - 4.0f * u * u * u;
 }
 
-static void transition(UiAnimator *anim, UiTransition *v, float target,
-                       unsigned duration, bool snap) {
+static void transition_ex(UiAnimator *anim, UiTransition *v, float target,
+                          unsigned duration, UiEaseKind kind, bool snap) {
     if (snap) {
         *v = (UiTransition){target, target, target, anim->last_ms};
         return;
@@ -432,245 +983,18 @@ static void transition(UiAnimator *anim, UiTransition *v, float target,
         v->value = target;
         return;
     }
-    v->value = v->start + (target - v->start) * ease((float)age / duration);
+    v->value = v->start + (target - v->start) * ease_curve((float)age / (float)duration, kind);
     anim->busy = true;
+}
+
+static void transition(UiAnimator *anim, UiTransition *v, float target,
+                       unsigned duration, bool snap) {
+    transition_ex(anim, v, target, duration, EASE_IN_OUT, snap);
 }
 
 static unsigned first_visible(unsigned scroll, unsigned count, unsigned rows) {
     if (count <= rows) return 0;
     return scroll < count - rows ? scroll : count - rows;
-}
-
-static Rgb update_animation(UiAnimator *a, const UiViewModel *vm) {
-    const WorkoutState *w = vm->workout;
-    bool reset = !a->initialized || vm->now_ms < a->last_ms || vm->now_ms - a->last_ms > 600;
-    bool enter = reset || a->screen != w->screen;
-    a->initialized = true;
-    a->screen = w->screen;
-    a->last_ms = vm->now_ms;
-    a->busy = false;
-    Rgb bg = target_bg_color(w);
-    transition(a, &a->red, bg.r, 500, reset);
-    transition(a, &a->green, bg.g, 500, reset);
-    transition(a, &a->blue, bg.b, 500, reset);
-    transition(a, &a->tab, w->settings.mode == WORKOUT_MODE_INTERVALS, 190, enter);
-    for (unsigned i = 0; i < 4; ++i)
-        transition(a, &a->preset[i], w->settings.main_min == PRESET_MINUTES[i], 170, enter);
-    transition(a, &a->events, w->settings.events_enabled, 160, enter);
-    transition(a, &a->sound, w->settings.sound_enabled, 160, enter);
-    transition(a, &a->haptics, w->settings.haptics_enabled, 160, enter);
-    unsigned focus = w->screen == SCREEN_HEARTBEAT ? vm->profile_focus : vm->setup_focus;
-    for (unsigned i = 0; i < SETUP_FOCUS_COUNT; ++i)
-        transition(a, &a->focus[i], i == focus, 135, enter);
-    // Animate large jumps on Skip for 250 ms. During ordinary riding the
-    // exact phase clock already supplies a continuous sub-pixel position.
-    if (w->screen == SCREEN_TRACKER && w->total_planned_ms) {
-        uint64_t elapsed = 0;
-        for (unsigned i = 0; i < w->phase_index && i < w->phase_count; ++i)
-            elapsed += w->phases[i].duration_ms;
-        const WorkoutPhase *phase = workout_current_phase(w);
-        if (phase && phase->duration_ms >= w->phase_remaining_ms)
-            elapsed += phase->duration_ms - w->phase_remaining_ms;
-        UiTransition *p = &a->progress;
-        float position = (float)elapsed / w->total_planned_ms;
-        if (enter || w->is_paused || w->is_event_active || position < p->target) {
-            *p = (UiTransition){position, position, position, vm->now_ms};
-        } else {
-            if (position - p->target > 0.002f) {
-                p->start = p->value;
-                p->changed_ms = vm->now_ms;
-            }
-            p->target = position;
-            float t = ease((float)(vm->now_ms - p->changed_ms) / 250);
-            p->value = p->start + (position - p->start) * t;
-        }
-    }
-    bool pulse_active = vm->camera && vm->camera->running &&
-                        (w->screen == SCREEN_HEARTBEAT ||
-                         (w->screen == SCREEN_TRACKER && w->settings.profile.enabled &&
-                          !w->is_paused && !w->is_event_active));
-    float pulse_target = pulse_active ? 1.0f : 0.0f;
-    if (reset) {
-        a->pulse = (UiTransition){pulse_target, pulse_target, pulse_target, vm->now_ms};
-    } else if (enter) {
-        a->pulse = (UiTransition){0.0f, 0.0f, 0.0f, vm->now_ms};
-        transition(a, &a->pulse, pulse_target, 750, false);
-    } else {
-        transition(a, &a->pulse, pulse_target, pulse_active ? 750 : 650, false);
-    }
-    unsigned scroll = 0;
-    if (w->screen == SCREEN_HISTORY)
-        scroll = first_visible(vm->history_scroll, w->history.count, UI_LIST_ROWS);
-    if (w->screen == SCREEN_EVENTS)
-        scroll = first_visible(vm->events_scroll, w->event_pool.count, UI_LIST_ROWS);
-    if (w->screen == SCREEN_SUMMARY)
-        scroll = first_visible(vm->summary_scroll, w->completed_event_count, UI_SUMMARY_ROWS);
-    transition(a, &a->scroll, (float)scroll, 155, enter || absf(a->scroll.value - scroll) > 3);
-    float morph_target = 0.0f;
-    bool direct_grid_switch = false;
-    if (w->screen == SCREEN_SETUP) {
-        morph_target = vm->home_github_mode ? 1.0f : 0.0f;
-        direct_grid_switch = !enter;
-    } else if (w->screen == SCREEN_HISTORY) {
-        morph_target = (vm->history_view == HIST_VIEW_GITHUB) ? 1.0f : 0.0f;
-        direct_grid_switch = !enter && vm->history_view != HIST_VIEW_LIST && a->last_hist_view != HIST_VIEW_LIST;
-        a->last_hist_view = vm->history_view;
-    }
-    transition(a, &a->grid_morph, morph_target, 480, !direct_grid_switch);
-    return (Rgb){(uint8_t)(a->red.value + 0.5f), (uint8_t)(a->green.value + 0.5f),
-                 (uint8_t)(a->blue.value + 0.5f)};
-}
-
-static void focus_ring(Canvas *c, int x, int y, int w, int h, float focus) {
-    if (focus <= 0) return;
-    int gap = 2 + (int)((1 - focus) * 2);
-    stroke_round_rect(c, x - gap, y - gap, w + 2 * gap, h + 2 * gap, 10, 2,
-                      COL_GREEN_LIGHT, (uint8_t)(focus * 255));
-}
-
-static void draw_header(Canvas *c, const UiViewModel *vm) {
-    char ver[32];
-    snprintf(ver, sizeof(ver), "v%.20s", vm->version[0] ? vm->version : "1.0");
-    if (vm->workout->screen == SCREEN_SETUP) {
-        ui_font_draw(c, 48, 25, ver, 15, UI_FONT_REGULAR, COL_DIM, 255, 180, false);
-        draw_battery(c, 1232, 23, vm);
-        ui_font_draw_centered(c, 640, 17, "Zone 2 Bike Timer", 26, UI_FONT_BOLD, COL_WHITE, 255, false);
-        return;
-    }
-    ui_font_draw(c, 54, 34, ver, 16, UI_FONT_REGULAR, COL_DIM, 255, 200, false);
-    draw_battery(c, 1226, 32, vm);
-    ui_font_draw_centered(c, 640, 23, "Zone 2 Bike Timer", 30, UI_FONT_BOLD, COL_WHITE, 255, false);
-}
-
-static void draw_toast_pill(Canvas *c, const char *toast) {
-    if (!toast || !toast[0]) return;
-    int tw = ui_font_measure(toast, 18, UI_FONT_SEMIBOLD, false);
-    int pw = tw + 44;
-    if (pw > c->w - 80) pw = c->w - 80;
-    int px = (c->w - pw) / 2;
-    int py = 614;
-    fill_round_rect(c, px, py, pw, 38, 19, COL_HEADER, 245);
-    stroke_round_rect(c, px, py, pw, 38, 19, 1, COL_SKY, 195);
-    ui_font_draw_centered(c, c->w / 2, py + 10, toast, 18, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
-}
-
-static void draw_footer(Canvas *c, const UiViewModel *vm) {
-    const int y = 660;
-    fill_rect(c, 0, y, c->w, c->h - y, COL_HEADER, 255);
-    fill_rect(c, 0, y, c->w, 1, COL_WHITE, 22);
-    const WorkoutState *w = vm->workout;
-    int bx = 42;
-    if ((w->screen == SCREEN_SETUP || w->screen == SCREEN_HISTORY) && vm->hist_modal != HIST_MODAL_NONE) {
-        if (vm->hist_modal == HIST_MODAL_DAY_DETAIL) {
-            bx = draw_button_hint(c, bx, y + 15, "A", "Log Entry", COL_GREEN_HI);
-            bx = draw_button_hint(c, bx, y + 15, "Y", "Quick Log", COL_SKY);
-            (void)draw_button_hint(c, bx, y + 15, "B", "Close", COL_MUTED);
-            const char *hint = "Tap Edit/Del on manual logs * Up/Down to scroll";
-            int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
-            ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
-        } else {
-            bx = draw_button_hint(c, bx, y + 15, "A", "Save", COL_GREEN_HI);
-            (void)draw_button_hint(c, bx, y + 15, "B", "Cancel", COL_RED);
-            const char *hint = "Up/Down select field * Left/Right adjust";
-            int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
-            ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
-        }
-    } else if (w->screen == SCREEN_SETUP) {
-        bx = draw_button_hint(c, bx, y + 15, "A", "Select", COL_GREEN_HI);
-        bx = draw_button_hint(c, bx, y + 15, "X", vm->home_github_mode ? "Month" : "GitHub", COL_SKY);
-        bx = draw_button_hint(c, bx, y + 15, "Y", vm->activity_metric == ACT_METRIC_TIME ? "Kcal" : "Time", COL_AMBER);
-        bx = draw_button_hint(c, bx, y + 15, "ZL", "Log", COL_BLUE);
-        bx = draw_button_hint(c, bx, y + 15, "ZR", "Start", COL_GREEN_LIGHT);
-        (void)draw_button_hint(c, bx, y + 15, "+", "Exit", COL_MUTED);
-        const char *hint = "L/R mode * Tap any day to log";
-        int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
-        ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 360, false);
-    } else if (w->screen == SCREEN_HEARTBEAT) {
-        bx = draw_button_hint(c, bx, y + 15, "A", "Test / Retry", COL_GREEN_HI);
-        if (vm->camera && vm->camera->running)
-            bx = draw_button_hint(c, bx, y + 15, "X", "Stop", COL_RED);
-        (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_SKY);
-        const char *hint = "Up/Down to select  *  Left/Right to change";
-        ui_font_draw(c, 704, y + 21, hint, 17, UI_FONT_REGULAR, COL_MUTED, 255, 530, false);
-    } else if (w->screen == SCREEN_EVENTS) {
-        bx = draw_button_hint(c, bx, y + 15, "A", "Add", COL_GREEN_HI);
-        bx = draw_button_hint(c, bx, y + 15, "Y", "Reload", COL_SKY);
-        bx = draw_button_hint(c, bx, y + 15, "X", "Reset", COL_AMBER);
-        bx = draw_button_hint(c, bx, y + 15, "B", "Back", COL_MUTED);
-        const char *hint = w->event_pool.count > SUB_VISIBLE ? "L/R page * ZR edit * - delete" : "ZR edit * - delete";
-        int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
-        if (hw > 360) hw = 360;
-        ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 360, false);
-    } else if (w->screen == SCREEN_HISTORY) {
-        if (vm->history_view == HIST_VIEW_LIST) {
-            bx = draw_button_hint(c, bx, y + 15, "X", "Grid View", COL_SKY);
-            bx = draw_button_hint(c, bx, y + 15, "ZL", "Log", COL_GREEN_HI);
-            if (w->history.count) bx = draw_button_hint(c, bx, y + 15, "Y", w->clear_history_pending ? "Confirm Clear" : "Clear", COL_RED);
-            (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_MUTED);
-            const char *hint = w->history.count > SUB_VISIBLE ? "Up/Down scroll * L/R page" : "Tap Month/GitHub tabs above";
-            int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
-            ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
-        } else {
-            bx = draw_button_hint(c, bx, y + 15, "A", "Day Detail", COL_GREEN_HI);
-            bx = draw_button_hint(c, bx, y + 15, "X", vm->history_view == HIST_VIEW_GITHUB ? "Month" : "GitHub", COL_SKY);
-            bx = draw_button_hint(c, bx, y + 15, "Y", vm->activity_metric == ACT_METRIC_TIME ? "Kcal" : "Time", COL_AMBER);
-            bx = draw_button_hint(c, bx, y + 15, "L/R", "Month", COL_BLUE);
-            (void)draw_button_hint(c, bx, y + 15, "B", "Back", COL_MUTED);
-            const char *hint = "D-Pad select day * ZL log * ZR goals * - rides";
-            int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
-            ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
-        }
-    } else if (w->screen == SCREEN_TRACKER && w->is_event_active) {
-        bx = draw_button_hint(c, bx, y + 15, "A", "Done", COL_GREEN_HI);
-        bx = draw_button_hint(c, bx, y + 15, "Y", "Timer", COL_SKY);
-        bx = draw_button_hint(c, bx, y + 15, "X", "Reset", COL_MUTED);
-        bx = draw_button_hint(c, bx, y + 15, "R", "Reroll", COL_AMBER);
-        (void)draw_button_hint(c, bx, y + 15, "B", "Skip", COL_RED);
-        const char *hint = "Left/Right for 30s / 45s / 60s";
-        int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
-        ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
-    } else if (w->screen == SCREEN_TRACKER) {
-        bx = draw_button_hint(c, bx, y + 15, "A", w->is_paused ? "Resume" : "Pause", COL_GREEN_HI);
-        bx = draw_button_hint(c, bx, y + 15, "R", w->skip_confirm_pending ? "Confirm Skip" : "Skip",
-                              w->skip_confirm_pending ? COL_AMBER : COL_SKY);
-        if (workout_can_manual_trigger_event(w)) {
-            bx = draw_button_hint(c, bx, y + 15, "Y", "Side-Quest", COL_AMBER);
-        }
-        bx = draw_button_hint(c, bx, y + 15, "L", w->settings.sound_enabled ? "Mute" : "Unmute", COL_MUTED);
-        bx = draw_button_hint(c, bx, y + 15, "X", "Screen Off", COL_BLUE);
-        (void)draw_button_hint(c, bx, y + 15, "B", w->end_confirm_pending ? "Confirm End" : "End", COL_RED);
-    } else {
-        bx = draw_button_hint(c, bx, y + 15, "A", "New Ride", COL_GREEN_HI);
-        (void)draw_button_hint(c, bx, y + 15, "+", "Exit", COL_MUTED);
-        const char *hint = w->completed_event_count > UI_SUMMARY_ROWS ? "Swipe or press Up/Down to scroll" : "";
-        int hw = ui_font_measure(hint, 17, UI_FONT_REGULAR, false);
-        ui_font_draw(c, c->w - 32 - hw, y + 21, hint, 17, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
-    }
-}
-
-// Keep steady mode compact, as in the HTML form. Hit testing uses these
-// same row positions, so hidden interval controls cannot consume a tap.
-static int duration_y(bool intervals, unsigned row) {
-    if (intervals) return HOME_STEP_Y0 + (int)row * HOME_STEP_DY;
-    if (row == 1 || row == 2) return -1;
-    return 172 + (row == 0 ? 0 : (int)row - 2) * 76;
-}
-
-static void draw_stepper_row(Canvas *c, int y, const char *label, const char *value, float focus) {
-    ui_font_draw(c, STEP_X + 8, y + 12, label, 19, UI_FONT_SEMIBOLD,
-                 mix_color(COL_WHITE, COL_GREEN_LIGHT, focus), 255, 342, false);
-    const int width = STEP_PLUS_X + STEP_BTN_W - STEP_MINUS_X;
-    fill_round_rect(c, STEP_MINUS_X, y, width, STEP_H, 7, COL_INSET, 255);
-    stroke_round_rect(c, STEP_MINUS_X, y, width, STEP_H, 7, 1, COL_BORDER, 255);
-    for (int i = 0; i < 2; ++i) {
-        int x = i == 0 ? STEP_MINUS_X : STEP_PLUS_X;
-        fill_rect(c, i == 0 ? x + STEP_BTN_W : x, y + 7, 1, STEP_H - 14, COL_BORDER, 255);
-        ui_font_draw_centered(c, x + STEP_BTN_W / 2, y + 10, i ? "+" : "-", 24,
-                              UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
-    }
-    ui_font_draw_centered(c, STEP_VAL_X + STEP_VAL_W / 2, y + 12, value, 19,
-                          UI_FONT_SEMIBOLD, COL_WHITE, 255, true);
-    focus_ring(c, STEP_X, y, STEP_W, STEP_H, focus);
 }
 
 typedef struct {
@@ -695,44 +1019,420 @@ static const GridLayout HIST_GRID_LAYOUT = {
     .hdr_y = 162, .legend_y = 516, .draw_box = true,
 };
 
-static void draw_home_stepper_row(Canvas *c, int y, const char *label, const char *value, float focus) {
-    ui_font_draw(c, HOME_STEP_X + 6, y + 10, label, 18, UI_FONT_SEMIBOLD,
-                 mix_color(COL_WHITE, COL_GREEN_LIGHT, focus), 255, 304, false);
-    const int width = HOME_STEP_PLUS_X + HOME_STEP_BTN_W - HOME_STEP_MINUS_X;
-    fill_round_rect(c, HOME_STEP_MINUS_X, y, width, HOME_STEP_H, 7, COL_INSET, 255);
-    stroke_round_rect(c, HOME_STEP_MINUS_X, y, width, HOME_STEP_H, 7, 1, COL_BORDER, 255);
-    for (int i = 0; i < 2; ++i) {
-        int x = i == 0 ? HOME_STEP_MINUS_X : HOME_STEP_PLUS_X;
-        fill_rect(c, i == 0 ? x + HOME_STEP_BTN_W : x, y + 6, 1, HOME_STEP_H - 12, COL_BORDER, 255);
-        ui_font_draw_centered(c, x + HOME_STEP_BTN_W / 2, y + 8, i ? "+" : "-", 22,
-                              UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
-    }
-    ui_font_draw_centered(c, HOME_STEP_VAL_X + HOME_STEP_VAL_W / 2, y + 10, value, 18,
-                          UI_FONT_SEMIBOLD, COL_WHITE, 255, true);
-    focus_ring(c, HOME_STEP_X, y, HOME_STEP_W, HOME_STEP_H, focus);
-}
-
-static void draw_home_chip(Canvas *c, int x, int y, int w, int h, const char *label,
-                           Rgb bg, Rgb fg, bool enabled, float focus) {
-    fill_round_rect(c, x, y, w, h, 7, enabled ? bg : (Rgb){28, 31, 37}, 255);
-    stroke_round_rect(c, x, y, w, h, 7, 1, COL_WHITE, enabled ? 34 : 14);
-    ui_font_draw_centered(c, x + w / 2, y + (h - 15) / 2, label, 15, UI_FONT_SEMIBOLD,
-                          enabled ? fg : COL_DIM, enabled ? 255 : 155, false);
-    focus_ring(c, x, y, w, h, focus);
-}
-
 static void resolve_view_calendar(const UiViewModel *vm, uint16_t *out_y, uint8_t *out_m,
                                   ActivityDate *out_today, ActivityDate *out_sel);
 static void format_hm_short(uint64_t total_sec, char *out, size_t cap);
 static void format_kcal_whole(uint32_t kcal_tenths, char *out, size_t cap);
 static void format_date_long(ActivityDate d, char *out, size_t cap);
-static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel *vm, float morph,
-                               uint16_t year, uint8_t month, ActivityDate today,
-                               ActivityDate selected, const ActivityDayRecord grid[ACTIVITY_GRID_DAYS],
+static bool grid_cell_center(const GridLayout *g, uint16_t year, uint8_t month,
+                             ActivityDate grid_start, ActivityDate target, float morph,
+                             float *out_cx, float *out_cy);
+static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel *vm,
+                               const UiAnimator *anim, uint16_t year, uint8_t month,
+                               ActivityDate today, ActivityDate selected,
+                               const ActivityDayRecord grid[ACTIVITY_GRID_DAYS],
                                ActivityDate grid_start);
-static void draw_day_detail_modal(Canvas *c, const UiViewModel *vm, ActivityDate today, ActivityDate selected);
-static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm);
-static void draw_goals_modal(Canvas *c, const UiViewModel *vm);
+static void draw_day_detail_modal(Canvas *c, const UiViewModel *vm, const UiAnimator *anim,
+                                  ActivityDate today, ActivityDate selected);
+static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm, const UiAnimator *anim);
+static void draw_goals_modal(Canvas *c, const UiViewModel *vm, const UiAnimator *anim);
+
+static Rgb update_animation(UiAnimator *a, const UiViewModel *vm) {
+    const WorkoutState *w = vm->workout;
+    bool reset = !a->initialized || vm->now_ms < a->last_ms || vm->now_ms - a->last_ms > 600;
+    bool enter = reset || a->screen != w->screen;
+    a->initialized = true;
+    a->screen = w->screen;
+    a->last_ms = vm->now_ms;
+    a->busy = false;
+
+    Rgb bg = target_bg_color(w);
+    transition(a, &a->red, bg.r, 500, reset);
+    transition(a, &a->green, bg.g, 500, reset);
+    transition(a, &a->blue, bg.b, 500, reset);
+
+    // Smooth screen entrance lift/fade on screen switches.
+    if (reset) {
+        a->screen_enter = (UiTransition){1.0f, 1.0f, 1.0f, vm->now_ms};
+    } else if (enter) {
+        a->screen_enter = (UiTransition){0.0f, 0.0f, 0.0f, vm->now_ms};
+        transition_ex(a, &a->screen_enter, 1.0f, 240, EASE_OUT_CUBIC, false);
+    } else {
+        transition_ex(a, &a->screen_enter, 1.0f, 240, EASE_OUT_CUBIC, false);
+    }
+
+    transition(a, &a->tab, w->settings.mode == WORKOUT_MODE_INTERVALS ? 1.0f : 0.0f, 190, enter);
+    for (unsigned i = 0; i < 4; ++i)
+        transition_ex(a, &a->preset[i], w->settings.main_min == PRESET_MINUTES[i] ? 1.0f : 0.0f,
+                      170, EASE_OUT_CUBIC, enter);
+    transition_ex(a, &a->events, w->settings.events_enabled ? 1.0f : 0.0f, 160, EASE_OUT_CUBIC, enter);
+    transition_ex(a, &a->sound, w->settings.sound_enabled ? 1.0f : 0.0f, 160, EASE_OUT_CUBIC, enter);
+    transition_ex(a, &a->haptics, w->settings.haptics_enabled ? 1.0f : 0.0f, 160, EASE_OUT_CUBIC, enter);
+    unsigned focus = w->screen == SCREEN_HEARTBEAT ? vm->profile_focus : vm->setup_focus;
+    for (unsigned i = 0; i < SETUP_FOCUS_COUNT; ++i)
+        transition_ex(a, &a->focus[i], i == focus ? 1.0f : 0.0f, 135, EASE_OUT_CUBIC, enter);
+
+    // Animate large jumps on Skip for 250 ms; ordinary riding uses exact continuous clock.
+    if (w->screen == SCREEN_TRACKER && w->total_planned_ms) {
+        uint64_t elapsed = 0;
+        for (unsigned i = 0; i < w->phase_index && i < w->phase_count; ++i)
+            elapsed += w->phases[i].duration_ms;
+        const WorkoutPhase *phase = workout_current_phase(w);
+        if (phase && phase->duration_ms >= w->phase_remaining_ms)
+            elapsed += phase->duration_ms - w->phase_remaining_ms;
+        UiTransition *p = &a->progress;
+        float position = (float)elapsed / (float)w->total_planned_ms;
+        if (enter || w->is_paused || w->is_event_active || position < p->target) {
+            *p = (UiTransition){position, position, position, vm->now_ms};
+        } else {
+            if (position - p->target > 0.002f) {
+                p->start = p->value;
+                p->changed_ms = vm->now_ms;
+            }
+            p->target = position;
+            float t = ease_curve((float)(vm->now_ms - p->changed_ms) / 250.0f, EASE_OUT_CUBIC);
+            p->value = p->start + (position - p->start) * t;
+        }
+    }
+
+    // Phase badge pop animation on phase change or pause toggle.
+    if (w->screen == SCREEN_TRACKER) {
+        if (reset) {
+            a->phase_pop = (UiTransition){1.0f, 1.0f, 1.0f, vm->now_ms};
+        } else if (enter || w->phase_index != a->last_phase_index || w->is_paused != a->last_paused) {
+            a->phase_pop = (UiTransition){0.0f, 0.0f, 0.0f, vm->now_ms};
+            transition_ex(a, &a->phase_pop, 1.0f, 280, EASE_OUT_BACK, false);
+        } else {
+            transition_ex(a, &a->phase_pop, 1.0f, 280, EASE_OUT_BACK, false);
+        }
+        a->last_phase_index = w->phase_index;
+        a->last_paused = w->is_paused;
+    }
+
+    // Side-quest timer smooth progress bar.
+    if (w->screen == SCREEN_TRACKER && w->is_event_active && w->quest_timer.default_ms > 0u) {
+        float qf = clampf(1.0f - (float)w->quest_timer.remaining_ms / (float)w->quest_timer.default_ms, 0.0f, 1.0f);
+        transition_ex(a, &a->quest_bar, qf, 120, EASE_OUT_CUBIC, reset || !a->last_event_active);
+    }
+
+    // Modal pop-in animation (Day Detail, Manual Entry, Goals, Side-Quest).
+    bool modal_open = ((w->screen == SCREEN_SETUP || w->screen == SCREEN_HISTORY) && vm->hist_modal != HIST_MODAL_NONE) ||
+                      (w->screen == SCREEN_TRACKER && w->is_event_active);
+    bool modal_changed = (vm->hist_modal != a->last_modal && vm->hist_modal != HIST_MODAL_NONE) ||
+                         (w->is_event_active && !a->last_event_active);
+    if (!modal_open) {
+        a->modal_anim = (UiTransition){0.0f, 0.0f, 0.0f, vm->now_ms};
+    } else if (reset) {
+        a->modal_anim = (UiTransition){1.0f, 1.0f, 1.0f, vm->now_ms};
+    } else if (modal_changed) {
+        a->modal_anim = (UiTransition){0.0f, 0.0f, 0.0f, vm->now_ms};
+        transition_ex(a, &a->modal_anim, 1.0f, 230, EASE_OUT_CUBIC, false);
+    } else {
+        transition_ex(a, &a->modal_anim, 1.0f, 230, EASE_OUT_CUBIC, false);
+    }
+    a->last_modal = vm->hist_modal;
+    a->last_event_active = w->is_event_active;
+
+    // Toast slide/fade animation (preserves text briefly while fading out).
+    bool has_toast = vm->status_toast[0] != '\0';
+    if (has_toast) snprintf(a->last_toast, sizeof(a->last_toast), "%s", vm->status_toast);
+    if (reset) {
+        a->toast_anim = (UiTransition){has_toast ? 1.0f : 0.0f, has_toast ? 1.0f : 0.0f, has_toast ? 1.0f : 0.0f, vm->now_ms};
+        if (!has_toast) a->last_toast[0] = '\0';
+    } else {
+        transition_ex(a, &a->toast_anim, has_toast ? 1.0f : 0.0f, has_toast ? 190 : 220, EASE_OUT_CUBIC, false);
+        if (!has_toast && a->toast_anim.value <= 0.005f) a->last_toast[0] = '\0';
+    }
+
+    bool pulse_active = vm->camera && vm->camera->running &&
+                        (w->screen == SCREEN_HEARTBEAT ||
+                         (w->screen == SCREEN_TRACKER && w->settings.profile.enabled &&
+                          !w->is_paused && !w->is_event_active));
+    float pulse_target = pulse_active ? 1.0f : 0.0f;
+    if (reset) {
+        a->pulse = (UiTransition){pulse_target, pulse_target, pulse_target, vm->now_ms};
+    } else if (enter) {
+        a->pulse = (UiTransition){0.0f, 0.0f, 0.0f, vm->now_ms};
+        transition(a, &a->pulse, pulse_target, 750, false);
+    } else {
+        transition(a, &a->pulse, pulse_target, pulse_active ? 750 : 650, false);
+    }
+
+    unsigned scroll = 0;
+    if (w->screen == SCREEN_HISTORY)
+        scroll = first_visible(vm->history_scroll, w->history.count, UI_LIST_ROWS);
+    if (w->screen == SCREEN_EVENTS)
+        scroll = first_visible(vm->events_scroll, w->event_pool.count, UI_LIST_ROWS);
+    if (w->screen == SCREEN_SUMMARY)
+        scroll = first_visible(vm->summary_scroll, w->completed_event_count, UI_SUMMARY_ROWS);
+    transition_ex(a, &a->scroll, (float)scroll, 155, EASE_OUT_CUBIC,
+                  enter || absf(a->scroll.value - (float)scroll) > 3.0f);
+
+    float morph_target = 0.0f;
+    bool direct_grid_switch = false;
+    if (w->screen == SCREEN_SETUP) {
+        morph_target = vm->home_github_mode ? 1.0f : 0.0f;
+        direct_grid_switch = !enter;
+    } else if (w->screen == SCREEN_HISTORY) {
+        morph_target = (vm->history_view == HIST_VIEW_GITHUB) ? 1.0f : 0.0f;
+        direct_grid_switch = !enter && vm->history_view != HIST_VIEW_LIST && a->last_hist_view != HIST_VIEW_LIST;
+        a->last_hist_view = vm->history_view;
+    }
+    transition(a, &a->grid_morph, morph_target, 480, !direct_grid_switch);
+
+    // Sliding tab pills, metric cross-fade, goal bar, and gliding selection halo.
+    float metric_t = vm->activity_metric == ACT_METRIC_KCAL ? 1.0f : 0.0f;
+    transition(a, &a->home_vtab, vm->home_github_mode ? 1.0f : 0.0f, 220, enter);
+    transition(a, &a->home_mtab, metric_t, 220, enter);
+    transition_ex(a, &a->hist_tab, (float)vm->history_view, 220, EASE_OUT_CUBIC, enter);
+    transition(a, &a->act_metric, metric_t, 260, enter);
+
+    bool show_grid = w->screen == SCREEN_SETUP ||
+                     (w->screen == SCREEN_HISTORY && vm->history_view != HIST_VIEW_LIST);
+    if (show_grid) {
+        uint16_t yr = 2025;
+        uint8_t mo = 1;
+        ActivityDate sel = {2025, 1, 1};
+        resolve_view_calendar(vm, &yr, &mo, NULL, &sel);
+        ActivityMonthSummary ms;
+        activity_resolve_month(yr, mo, &w->history, vm->activity,
+                               w->settings.daily_time_goal_min, w->settings.daily_kcal_goal, &ms);
+        uint8_t gdays = vm->activity_metric == ACT_METRIC_KCAL ? ms.kcal_goal_days : ms.time_goal_days;
+        float bar_t = ms.days_in_month ? clampf((float)gdays / (float)ms.days_in_month, 0.0f, 1.0f) : 0.0f;
+        transition_ex(a, &a->month_bar, bar_t, 280, EASE_OUT_CUBIC, enter);
+
+        const GridLayout *gl = (w->screen == SCREEN_SETUP) ? &HOME_GRID_LAYOUT : &HIST_GRID_LAYOUT;
+        ActivityDate gs = activity_grid_start(yr, mo);
+        float scx = 0.0f, scy = 0.0f;
+        if (grid_cell_center(gl, yr, mo, gs, sel, a->grid_morph.value, &scx, &scy)) {
+            bool snap_sel = enter || !a->has_sel_pos || a->grid_morph.value != a->grid_morph.target;
+            transition_ex(a, &a->sel_x, scx, 165, EASE_OUT_CUBIC, snap_sel);
+            transition_ex(a, &a->sel_y, scy, 165, EASE_OUT_CUBIC, snap_sel);
+            a->has_sel_pos = true;
+        } else {
+            a->has_sel_pos = false;
+        }
+    } else {
+        a->has_sel_pos = false;
+    }
+
+    return (Rgb){(uint8_t)(a->red.value + 0.5f), (uint8_t)(a->green.value + 0.5f),
+                 (uint8_t)(a->blue.value + 0.5f)};
+}
+
+static void focus_ring(Canvas *c, int x, int y, int w, int h, float focus) {
+    if (focus <= 0.01f) return;
+    int gap = 2 + (int)((1.0f - focus) * 2.0f);
+    uint8_t alpha = (uint8_t)(clampf(focus, 0.0f, 1.0f) * 255.0f + 0.5f);
+    draw_glow_round_rect(c, x - gap, y - gap, w + 2 * gap, h + 2 * gap, 10.0f,
+                         COL_GREEN_HI, scale_alpha(150, alpha));
+    stroke_round_rect(c, x - gap, y - gap, w + 2 * gap, h + 2 * gap, 10.0f, 2, COL_GREEN_LIGHT, alpha);
+}
+
+static void draw_header(Canvas *c, const UiViewModel *vm) {
+    char ver[32];
+    snprintf(ver, sizeof(ver), "v%.20s", vm->version[0] ? vm->version : "1.0");
+    bool is_setup = vm->workout->screen == SCREEN_SETUP;
+    int vx = is_setup ? 48 : 54;
+    int vy = is_setup ? 22 : 31;
+    int vw = ui_font_measure(ver, 14, UI_FONT_SEMIBOLD, false) + 18;
+    fill_round_rect(c, vx, vy, vw, 22, 11.0f, COL_WHITE, 18);
+    stroke_round_rect(c, vx, vy, vw, 22, 11.0f, 1, COL_WHITE, 30);
+    ui_font_draw_centered(c, vx + vw / 2, vy + 4, ver, 14, UI_FONT_SEMIBOLD, COL_MUTED, 240, false);
+
+    draw_battery(c, is_setup ? 1232 : 1226, is_setup ? 23 : 32, vm);
+
+    const char *title = "Zone 2 Bike Timer";
+    int px = is_setup ? 25 : 29;
+    int ty = is_setup ? 18 : 24;
+    int tw = ui_font_measure(title, px, UI_FONT_BOLD, false);
+    float ex = 640.0f - (float)tw * 0.5f - 18.0f;
+    float ey = (float)ty + (float)px * 0.48f;
+    draw_arc_aa(c, ex, ey, 9.5f, 1.9f, 0.0f, 1.0f, COL_WHITE, 36);
+    draw_arc_aa(c, ex, ey, 9.5f, 2.0f, 0.05f, 0.68f, COL_GREEN_HI, 250);
+    fill_circle_aa(c, ex, ey, 3.0f, COL_SKY, 240);
+    draw_text_centered_shadow(c, 640 + 10, ty, title, px, UI_FONT_BOLD, COL_WHITE, 255, false, 110);
+}
+
+static void draw_toast_pill(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
+    float vis = anim ? clampf(anim->toast_anim.value, 0.0f, 1.0f) : (vm->status_toast[0] ? 1.0f : 0.0f);
+    const char *toast = vm->status_toast[0] ? vm->status_toast : (anim ? anim->last_toast : "");
+    if (vis <= 0.01f || !toast || !toast[0]) return;
+    uint8_t alpha = (uint8_t)(vis * 255.0f + 0.5f);
+    int tw = ui_font_measure(toast, 17, UI_FONT_SEMIBOLD, false);
+    int pw = tw + 56;
+    if (pw > c->w - 80) pw = c->w - 80;
+    int px = (c->w - pw) / 2;
+    int py = 612 + (int)((1.0f - vis) * 16.0f + 0.5f);
+    draw_glow_round_rect(c, px, py, pw, 38, 19.0f, COL_SKY, scale_alpha(120, alpha));
+    fill_grad_round_rect_v(c, px, py, pw, 38, 19.0f, (Rgb){20, 28, 38}, (Rgb){13, 18, 26}, scale_alpha(246, alpha));
+    stroke_round_rect(c, px, py, pw, 38, 19.0f, 1, COL_SKY, scale_alpha(210, alpha));
+    fill_circle_aa(c, (float)px + 20.0f, (float)py + 19.0f, 4.0f, COL_SKY, alpha);
+    ui_font_draw_centered(c, c->w / 2 + 6, py + 10, toast, 17, UI_FONT_SEMIBOLD, COL_WHITE, alpha, false);
+}
+
+static void draw_footer(Canvas *c, const UiViewModel *vm) {
+    const int y = 660;
+    fill_grad_rect_v(c, 0, y, c->w, c->h - y, (Rgb){15, 19, 26}, (Rgb){10, 12, 17}, 255);
+    fill_rect(c, 0, y, c->w, 1, COL_WHITE, 28);
+    const WorkoutState *w = vm->workout;
+    int bx = 40;
+    if ((w->screen == SCREEN_SETUP || w->screen == SCREEN_HISTORY) && vm->hist_modal != HIST_MODAL_NONE) {
+        if (vm->hist_modal == HIST_MODAL_DAY_DETAIL) {
+            bx = draw_button_hint(c, bx, y + 16, "A", "Log Entry", COL_GREEN_HI);
+            bx = draw_button_hint(c, bx, y + 16, "Y", "Quick Log", COL_SKY);
+            (void)draw_button_hint(c, bx, y + 16, "B", "Close", COL_MUTED);
+            const char *hint = "Tap Edit/Del on manual logs * Up/Down to scroll";
+            int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
+            ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        } else {
+            bx = draw_button_hint(c, bx, y + 16, "A", "Save", COL_GREEN_HI);
+            (void)draw_button_hint(c, bx, y + 16, "B", "Cancel", COL_RED);
+            const char *hint = "Up/Down select field * Left/Right adjust";
+            int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
+            ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        }
+    } else if (w->screen == SCREEN_SETUP) {
+        bx = draw_button_hint(c, bx, y + 16, "A", "Select", COL_GREEN_HI);
+        bx = draw_button_hint(c, bx, y + 16, "X", vm->home_github_mode ? "Month" : "GitHub", COL_SKY);
+        bx = draw_button_hint(c, bx, y + 16, "Y", vm->activity_metric == ACT_METRIC_TIME ? "Kcal" : "Time", COL_AMBER);
+        bx = draw_button_hint(c, bx, y + 16, "ZL", "Log", COL_BLUE);
+        bx = draw_button_hint(c, bx, y + 16, "ZR", "Start", COL_GREEN_LIGHT);
+        (void)draw_button_hint(c, bx, y + 16, "+", "Exit", COL_MUTED);
+        const char *hint = "L/R mode * Tap any day to log";
+        int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
+        ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 360, false);
+    } else if (w->screen == SCREEN_HEARTBEAT) {
+        bx = draw_button_hint(c, bx, y + 16, "A", "Test / Retry", COL_GREEN_HI);
+        if (vm->camera && vm->camera->running)
+            bx = draw_button_hint(c, bx, y + 16, "X", "Stop", COL_RED);
+        (void)draw_button_hint(c, bx, y + 16, "B", "Back", COL_SKY);
+        const char *hint = "Up/Down to select  *  Left/Right to change";
+        ui_font_draw(c, 704, y + 22, hint, 16, UI_FONT_REGULAR, COL_MUTED, 255, 530, false);
+    } else if (w->screen == SCREEN_EVENTS) {
+        bx = draw_button_hint(c, bx, y + 16, "A", "Add", COL_GREEN_HI);
+        bx = draw_button_hint(c, bx, y + 16, "Y", "Reload", COL_SKY);
+        bx = draw_button_hint(c, bx, y + 16, "X", "Reset", COL_AMBER);
+        bx = draw_button_hint(c, bx, y + 16, "B", "Back", COL_MUTED);
+        const char *hint = w->event_pool.count > SUB_VISIBLE ? "L/R page * ZR edit * - delete" : "ZR edit * - delete";
+        int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
+        if (hw > 360) hw = 360;
+        ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 360, false);
+    } else if (w->screen == SCREEN_HISTORY) {
+        if (vm->history_view == HIST_VIEW_LIST) {
+            bx = draw_button_hint(c, bx, y + 16, "X", "Grid View", COL_SKY);
+            bx = draw_button_hint(c, bx, y + 16, "ZL", "Log", COL_GREEN_HI);
+            if (w->history.count) bx = draw_button_hint(c, bx, y + 16, "Y", w->clear_history_pending ? "Confirm Clear" : "Clear", COL_RED);
+            (void)draw_button_hint(c, bx, y + 16, "B", "Back", COL_MUTED);
+            const char *hint = w->history.count > SUB_VISIBLE ? "Up/Down scroll * L/R page" : "Tap Month/GitHub tabs above";
+            int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
+            ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        } else {
+            bx = draw_button_hint(c, bx, y + 16, "A", "Day Detail", COL_GREEN_HI);
+            bx = draw_button_hint(c, bx, y + 16, "X", vm->history_view == HIST_VIEW_GITHUB ? "Month" : "GitHub", COL_SKY);
+            bx = draw_button_hint(c, bx, y + 16, "Y", vm->activity_metric == ACT_METRIC_TIME ? "Kcal" : "Time", COL_AMBER);
+            bx = draw_button_hint(c, bx, y + 16, "L/R", "Month", COL_BLUE);
+            (void)draw_button_hint(c, bx, y + 16, "B", "Back", COL_MUTED);
+            const char *hint = "D-Pad select day * ZL log * ZR goals * - rides";
+            int hw = ui_font_measure(hint, 15, UI_FONT_REGULAR, false);
+            ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 15, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+        }
+    } else if (w->screen == SCREEN_TRACKER && w->is_event_active) {
+        bx = draw_button_hint(c, bx, y + 16, "A", "Done", COL_GREEN_HI);
+        bx = draw_button_hint(c, bx, y + 16, "Y", "Timer", COL_SKY);
+        bx = draw_button_hint(c, bx, y + 16, "X", "Reset", COL_MUTED);
+        bx = draw_button_hint(c, bx, y + 16, "R", "Reroll", COL_AMBER);
+        (void)draw_button_hint(c, bx, y + 16, "B", "Skip", COL_RED);
+        const char *hint = "Left/Right for 30s / 45s / 60s";
+        int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
+        ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+    } else if (w->screen == SCREEN_TRACKER) {
+        bx = draw_button_hint(c, bx, y + 16, "A", w->is_paused ? "Resume" : "Pause", COL_GREEN_HI);
+        bx = draw_button_hint(c, bx, y + 16, "R", w->skip_confirm_pending ? "Confirm Skip" : "Skip",
+                              w->skip_confirm_pending ? COL_AMBER : COL_SKY);
+        if (workout_can_manual_trigger_event(w)) {
+            bx = draw_button_hint(c, bx, y + 16, "Y", "Side-Quest", COL_AMBER);
+        }
+        bx = draw_button_hint(c, bx, y + 16, "L", w->settings.sound_enabled ? "Mute" : "Unmute", COL_MUTED);
+        bx = draw_button_hint(c, bx, y + 16, "X", "Screen Off", COL_BLUE);
+        (void)draw_button_hint(c, bx, y + 16, "B", w->end_confirm_pending ? "Confirm End" : "End", COL_RED);
+    } else {
+        bx = draw_button_hint(c, bx, y + 16, "A", "New Ride", COL_GREEN_HI);
+        (void)draw_button_hint(c, bx, y + 16, "+", "Exit", COL_MUTED);
+        const char *hint = w->completed_event_count > UI_SUMMARY_ROWS ? "Swipe or press Up/Down to scroll" : "";
+        int hw = ui_font_measure(hint, 16, UI_FONT_REGULAR, false);
+        ui_font_draw(c, c->w - 32 - hw, y + 22, hint, 16, UI_FONT_REGULAR, COL_DIM, 235, 0, false);
+    }
+}
+
+static int duration_y(bool intervals, unsigned row) {
+    if (intervals) return HOME_STEP_Y0 + (int)row * HOME_STEP_DY;
+    if (row == 1 || row == 2) return -1;
+    return 172 + (row == 0 ? 0 : (int)row - 2) * 76;
+}
+
+static void draw_stepper_row(Canvas *c, int y, const char *label, const char *value, float focus) {
+    if (focus > 0.02f) {
+        fill_round_rect(c, STEP_X, y, STEP_W, STEP_H, 8.0f, COL_GREEN_HI, (uint8_t)(focus * 20.0f));
+    }
+    ui_font_draw(c, STEP_X + 10, y + 12, label, 18, UI_FONT_SEMIBOLD,
+                 mix_color(COL_WHITE, COL_GREEN_LIGHT, focus), 255, 342, false);
+    const int width = STEP_PLUS_X + STEP_BTN_W - STEP_MINUS_X;
+    fill_grad_round_rect_v(c, STEP_MINUS_X, y, width, STEP_H, 8.0f, (Rgb){34, 41, 52}, (Rgb){25, 30, 39}, 255);
+    stroke_round_rect(c, STEP_MINUS_X, y, width, STEP_H, 8.0f, 1, mix_color(COL_BORDER, COL_GREEN_LIGHT, focus * 0.5f), 255);
+    fill_round_rect(c, STEP_MINUS_X + 2, y + 2, STEP_BTN_W - 4, STEP_H - 4, 6.0f, COL_WHITE, 14);
+    fill_round_rect(c, STEP_PLUS_X + 2, y + 2, STEP_BTN_W - 4, STEP_H - 4, 6.0f, COL_WHITE, 14);
+    ui_font_draw_centered(c, STEP_MINUS_X + STEP_BTN_W / 2, y + 10, "-", 23, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, STEP_PLUS_X + STEP_BTN_W / 2, y + 10, "+", 23, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, STEP_VAL_X + STEP_VAL_W / 2, y + 12, value, 19,
+                          UI_FONT_BOLD, COL_WHITE, 255, true);
+    focus_ring(c, STEP_X, y, STEP_W, STEP_H, focus);
+}
+
+static void draw_home_stepper_row(Canvas *c, int y, const char *label, const char *value, float focus) {
+    fill_round_rect(c, HOME_STEP_X, y, HOME_STEP_W, HOME_STEP_H, 8.0f,
+                    mix_color((Rgb){23, 28, 36}, (Rgb){24, 42, 34}, focus), 220);
+    stroke_round_rect(c, HOME_STEP_X, y, HOME_STEP_W, HOME_STEP_H, 8.0f, 1,
+                      COL_WHITE, (uint8_t)(16 + (int)(focus * 26.0f)));
+    ui_font_draw(c, HOME_STEP_X + 12, y + 10, label, 17, UI_FONT_SEMIBOLD,
+                 mix_color(COL_WHITE, COL_GREEN_LIGHT, focus), 255, 292, false);
+    const int width = HOME_STEP_PLUS_X + HOME_STEP_BTN_W - HOME_STEP_MINUS_X;
+    fill_grad_round_rect_v(c, HOME_STEP_MINUS_X, y, width, HOME_STEP_H, 8.0f,
+                           (Rgb){33, 40, 51}, (Rgb){24, 29, 38}, 255);
+    stroke_round_rect(c, HOME_STEP_MINUS_X, y, width, HOME_STEP_H, 8.0f, 1,
+                      mix_color(COL_BORDER, COL_GREEN_LIGHT, focus * 0.6f), 255);
+    fill_round_rect(c, HOME_STEP_MINUS_X + 2, y + 2, HOME_STEP_BTN_W - 4, HOME_STEP_H - 4, 6.0f, COL_WHITE, 16);
+    fill_round_rect(c, HOME_STEP_PLUS_X + 2, y + 2, HOME_STEP_BTN_W - 4, HOME_STEP_H - 4, 6.0f, COL_WHITE, 16);
+    ui_font_draw_centered(c, HOME_STEP_MINUS_X + HOME_STEP_BTN_W / 2, y + 8, "-", 22, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, HOME_STEP_PLUS_X + HOME_STEP_BTN_W / 2, y + 8, "+", 22, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, HOME_STEP_VAL_X + HOME_STEP_VAL_W / 2, y + 10, value, 18,
+                          UI_FONT_BOLD, COL_WHITE, 255, true);
+    focus_ring(c, HOME_STEP_X, y, HOME_STEP_W, HOME_STEP_H, focus);
+}
+
+static void draw_home_chip(Canvas *c, int x, int y, int w, int h, UiIconKind icon,
+                           const char *label, Rgb bg, Rgb fg, Rgb icon_col,
+                           bool enabled, float focus) {
+    Rgb base = enabled ? bg : (Rgb){26, 30, 38};
+    fill_grad_round_rect_v(c, x, y, w, h, 8.0f, lighten_color(base, enabled ? 0.08f : 0.02f),
+                           darken_color(base, 0.14f), 255);
+    stroke_round_rect(c, x, y, w, h, 8.0f, 1, COL_WHITE, enabled ? 36 : 14);
+    if (enabled && w > 18) fill_span(c, x + 8, x + w - 8, y + 1, COL_WHITE, 26);
+    uint8_t ta = enabled ? 255 : 140;
+    Rgb tcol = enabled ? fg : COL_DIM;
+    if (icon != ICON_NONE) {
+        int tw = ui_font_measure(label, 14, UI_FONT_SEMIBOLD, false);
+        int total = 15 + 7 + tw;
+        int sx = x + (w - total) / 2;
+        if (sx < x + 8) sx = x + 8;
+        draw_ui_icon(c, icon, (float)sx + 7.5f, (float)y + (float)h * 0.5f, 14.5f,
+                     enabled ? icon_col : COL_DIM, ta);
+        ui_font_draw(c, sx + 22, y + (h - 14) / 2, label, 14, UI_FONT_SEMIBOLD, tcol, ta, w - 28, false);
+    } else {
+        ui_font_draw_centered(c, x + w / 2, y + (h - 14) / 2, label, 14, UI_FONT_SEMIBOLD, tcol, ta, false);
+    }
+    focus_ring(c, x, y, w, h, focus);
+}
 
 static const WorkoutPreview *cached_preview(UiAnimator *anim, const WorkoutSettings *s) {
     UiPreviewCache *cache = &anim->preview_cache;
@@ -752,23 +1452,72 @@ static const WorkoutPreview *cached_preview(UiAnimator *anim, const WorkoutSetti
     return &cache->preview;
 }
 
+static void draw_workout_timeline_bar(Canvas *c, const WorkoutSettings *s, const WorkoutPreview *p,
+                                      int x, int y, int w, int h) {
+    if (!p || !p->total_ms || w <= 8) return;
+    fill_round_rect(c, x, y, w, h, (float)h * 0.5f, COL_BLACK, 110);
+    uint64_t warm = (uint64_t)s->warmup_half_min * 30000ULL;
+    uint64_t cool = (uint64_t)s->cooldown_half_min * 30000ULL;
+    uint64_t main_ms = p->total_ms > (warm + cool) ? (p->total_ms - warm - cool) : 0ULL;
+    int ww = warm ? (int)((warm * (uint64_t)w + p->total_ms / 2) / p->total_ms) : 0;
+    int cw = cool ? (int)((cool * (uint64_t)w + p->total_ms / 2) / p->total_ms) : 0;
+    if (warm && ww < 6) ww = 6;
+    if (cool && cw < 6) cw = 6;
+    int mw = w - ww - cw;
+    if (mw < 8) mw = 8;\n    int cx = x;
+    if (ww > 0) {
+        fill_round_rect(c, cx, y, ww - 1, h, (float)h * 0.5f, COL_SKY, 245);
+        cx += ww;
+    }
+    if (s->mode == WORKOUT_MODE_ZONE2 || !p->sets) {
+        fill_round_rect(c, cx, y, mw - (cw > 0 ? 1 : 0), h, (float)h * 0.5f, COL_GREEN_HI, 245);
+    } else {
+        unsigned shown = p->sets <= 12u ? p->sets : 12u;
+        uint32_t slow = s->slow_half_min ? s->slow_half_min : 1u;
+        uint32_t fast = s->fast_half_min ? s->fast_half_min : 1u;
+        uint32_t unit = slow + fast;
+        int avail = mw - (cw > 0 ? 1 : 0);
+        for (unsigned i = 0; i < shown; ++i) {
+            int bx0 = cx + (int)((uint64_t)i * (uint64_t)avail / shown);
+            int bx1 = cx + (int)((uint64_t)(i + 1u) * (uint64_t)avail / shown);
+            int bw = bx1 - bx0;
+            if (bw < 2) continue;
+            int sw = (int)((uint64_t)bw * slow / unit);
+            if (sw < 1) sw = 1;
+            if (sw > bw - 1) sw = bw - 1;
+            fill_round_rect(c, bx0, y, sw > 1 ? sw - 1 : sw, h, 2.0f, COL_GREEN_HI, 240);
+            fill_round_rect(c, bx0 + sw, y, (bw - sw) > 1 ? (bw - sw) - 1 : (bw - sw), h, 2.0f, COL_RED, 240);
+        }
+    }
+    cx += mw;
+    if (cw > 0) {
+        fill_round_rect(c, cx, y, x + w - cx, h, (float)h * 0.5f, COL_TEAL, 245);
+    }
+    (void)main_ms;
+}
+
 static void draw_ride_preview(Canvas *c, const WorkoutSettings *s, UiAnimator *anim) {
     const WorkoutPreview *p = cached_preview(anim, s);
     if (!p->total_ms) return;
-    fill_round_rect(c, HOME_PREV_X, HOME_PREV_Y, HOME_PREV_W, HOME_PREV_H, 9, (Rgb){20, 36, 25}, 255);
-    stroke_round_rect(c, HOME_PREV_X, HOME_PREV_Y, HOME_PREV_W, HOME_PREV_H, 9, 1, COL_GREEN_LIGHT, 90);
+    fill_grad_round_rect_v(c, HOME_PREV_X, HOME_PREV_Y, HOME_PREV_W, HOME_PREV_H, 10.0f,
+                           (Rgb){21, 42, 30}, (Rgb){15, 29, 22}, 255);
+    stroke_round_rect(c, HOME_PREV_X, HOME_PREV_Y, HOME_PREV_W, HOME_PREV_H, 10.0f, 1, COL_GREEN_LIGHT, 105);
+    fill_span(c, HOME_PREV_X + 12, HOME_PREV_X + HOME_PREV_W - 12, HOME_PREV_Y + 1, COL_GREEN_LIGHT, 48);
     int cx = HOME_PREV_X + HOME_PREV_W / 2;
-    ui_font_draw_centered(c, cx, HOME_PREV_Y + 12, p->headline, 18, UI_FONT_BOLD, COL_WHITE, 255, false);
-    ui_font_draw_centered(c, cx, HOME_PREV_Y + 40, p->breakdown, 15, UI_FONT_REGULAR,
-                          (Rgb){226, 243, 228}, 255, false);
+    ui_font_draw_centered(c, cx, HOME_PREV_Y + 9, p->headline, 17, UI_FONT_BOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, cx, HOME_PREV_Y + 31, p->breakdown, 14, UI_FONT_REGULAR,
+                          (Rgb){216, 238, 221}, 240, false);
+    draw_workout_timeline_bar(c, s, p, HOME_PREV_X + 16, HOME_PREV_Y + 54, HOME_PREV_W - 32, 7);
 }
 
 static void draw_home_activity_panel(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
     const WorkoutState *w = vm->workout;
     const WorkoutSettings *s = &w->settings;
     const UiTransition *focus = anim->focus;
+    float mt = clampf(anim->act_metric.value, 0.0f, 1.0f);
     bool is_kcal = vm->activity_metric == ACT_METRIC_KCAL;
-    Rgb accent = is_kcal ? COL_AMBER : COL_GREEN_LIGHT;
+    Rgb accent = mix_color(COL_GREEN_LIGHT, COL_AMBER, mt);
+    Rgb bar_col = mix_color(COL_GREEN_HI, COL_AMBER, mt);
 
     uint16_t year = 2025;
     uint8_t month = 1;
@@ -788,35 +1537,43 @@ static void draw_home_activity_panel(Canvas *c, const UiViewModel *vm, const UiA
 
     group_box(c, HOME_ACT_X, HOME_ACT_Y, HOME_ACT_W, HOME_ACT_H);
 
-    // Row 1: Month selector + Month|GitHub morph pill + Time|Kcal pill
-    action(c, HOME_PREV_M_X, HOME_NAV_Y, HOME_NAV_W, HOME_NAV_H, "<", COL_BTN, 18);
+    // Row 1: Month selector + animated Month|GitHub pill + animated Time|Kcal pill
+    action_icon(c, HOME_PREV_M_X, HOME_NAV_Y, HOME_NAV_W, HOME_NAV_H, ICON_CHEVRON_LEFT, "", COL_BTN, 17);
     char mtitle[32];
     snprintf(mtitle, sizeof(mtitle), "%s %u", activity_month_name(month), (unsigned)year);
     ui_font_draw_centered(c, HOME_MLBL_X + HOME_MLBL_W / 2, HOME_NAV_Y + 9,
                           mtitle, 18, UI_FONT_BOLD, COL_WHITE, 255, false);
-    action(c, HOME_NEXT_M_X, HOME_NAV_Y, HOME_NAV_W, HOME_NAV_H, ">", COL_BTN, 18);
+    action_icon(c, HOME_NEXT_M_X, HOME_NAV_Y, HOME_NAV_W, HOME_NAV_H, ICON_CHEVRON_RIGHT, "", COL_BTN, 17);
 
-    fill_round_rect(c, HOME_VTAB_X, HOME_NAV_Y, HOME_VTAB_W, HOME_NAV_H, 8, (Rgb){16, 19, 23}, 255);
-    stroke_round_rect(c, HOME_VTAB_X, HOME_NAV_Y, HOME_VTAB_W, HOME_NAV_H, 8, 1, COL_WHITE, 26);
-    fill_round_rect(c, vm->home_github_mode ? HOME_VTAB_G_X : HOME_VTAB_M_X,
-                    HOME_NAV_Y + 2, HOME_VTAB_BTN_W, HOME_NAV_H - 4, 6, COL_GREEN, 255);
+    fill_round_rect(c, HOME_VTAB_X, HOME_NAV_Y, HOME_VTAB_W, HOME_NAV_H, 9.0f, (Rgb){14, 17, 23}, 255);
+    stroke_round_rect(c, HOME_VTAB_X, HOME_NAV_Y, HOME_VTAB_W, HOME_NAV_H, 9.0f, 1, COL_WHITE, 26);
+    int vx = HOME_VTAB_M_X + (int)(clampf(anim->home_vtab.value, 0.0f, 1.0f) * (float)(HOME_VTAB_G_X - HOME_VTAB_M_X) + 0.5f);
+    fill_grad_round_rect_v(c, vx, HOME_NAV_Y + 2, HOME_VTAB_BTN_W, HOME_NAV_H - 4, 7.0f,
+                           lighten_color(COL_GREEN, 0.12f), darken_color(COL_GREEN, 0.12f), 255);
     ui_font_draw_centered(c, HOME_VTAB_M_X + HOME_VTAB_BTN_W / 2, HOME_NAV_Y + 10, "Month", 14,
-                          UI_FONT_SEMIBOLD, !vm->home_github_mode ? COL_WHITE : COL_MUTED, 255, false);
+                          UI_FONT_SEMIBOLD, mix_color(COL_WHITE, COL_MUTED, anim->home_vtab.value), 255, false);
     ui_font_draw_centered(c, HOME_VTAB_G_X + HOME_VTAB_BTN_W / 2, HOME_NAV_Y + 10, "GitHub", 14,
-                          UI_FONT_SEMIBOLD, vm->home_github_mode ? COL_WHITE : COL_MUTED, 255, false);
+                          UI_FONT_SEMIBOLD, mix_color(COL_MUTED, COL_WHITE, anim->home_vtab.value), 255, false);
 
-    fill_round_rect(c, HOME_MTAB_X, HOME_NAV_Y, HOME_MTAB_W, HOME_NAV_H, 8, (Rgb){16, 19, 23}, 255);
-    stroke_round_rect(c, HOME_MTAB_X, HOME_NAV_Y, HOME_MTAB_W, HOME_NAV_H, 8, 1, COL_WHITE, 26);
-    fill_round_rect(c, is_kcal ? HOME_MTAB_K_X : HOME_MTAB_T_X, HOME_NAV_Y + 2,
-                    HOME_MTAB_BTN_W, HOME_NAV_H - 4, 6, is_kcal ? (Rgb){168, 96, 12} : COL_GREEN, 255);
+    fill_round_rect(c, HOME_MTAB_X, HOME_NAV_Y, HOME_MTAB_W, HOME_NAV_H, 9.0f, (Rgb){14, 17, 23}, 255);
+    stroke_round_rect(c, HOME_MTAB_X, HOME_NAV_Y, HOME_MTAB_W, HOME_NAV_H, 9.0f, 1, COL_WHITE, 26);
+    int mx = HOME_MTAB_T_X + (int)(clampf(anim->home_mtab.value, 0.0f, 1.0f) * (float)(HOME_MTAB_K_X - HOME_MTAB_T_X) + 0.5f);
+    Rgb mpill = mix_color(COL_GREEN, (Rgb){182, 102, 14}, anim->home_mtab.value);
+    fill_grad_round_rect_v(c, mx, HOME_NAV_Y + 2, HOME_MTAB_BTN_W, HOME_NAV_H - 4, 7.0f,
+                           lighten_color(mpill, 0.12f), darken_color(mpill, 0.12f), 255);
     ui_font_draw_centered(c, HOME_MTAB_T_X + HOME_MTAB_BTN_W / 2, HOME_NAV_Y + 10, "Time", 14,
-                          UI_FONT_SEMIBOLD, !is_kcal ? COL_WHITE : COL_MUTED, 255, false);
+                          UI_FONT_SEMIBOLD, mix_color(COL_WHITE, COL_MUTED, anim->home_mtab.value), 255, false);
     ui_font_draw_centered(c, HOME_MTAB_K_X + HOME_MTAB_BTN_W / 2, HOME_NAV_Y + 10, "Kcal", 14,
-                          UI_FONT_SEMIBOLD, is_kcal ? COL_WHITE : COL_MUTED, 255, false);
+                          UI_FONT_SEMIBOLD, mix_color(COL_MUTED, COL_WHITE, anim->home_mtab.value), 255, false);
 
-    // Row 2: Monthly Totals + Progress Bar + Goals button
-    fill_round_rect(c, HOME_SUM_X, HOME_SUM_Y, HOME_SUM_W, HOME_SUM_H, 9, (Rgb){16, 19, 23}, 255);
-    stroke_round_rect(c, HOME_SUM_X, HOME_SUM_Y, HOME_SUM_W, HOME_SUM_H, 9, 1, COL_WHITE, 22);
+    // Row 2: Monthly Totals + Smooth Goal Progress Bar + Goals button
+    fill_grad_round_rect_v(c, HOME_SUM_X, HOME_SUM_Y, HOME_SUM_W, HOME_SUM_H, 10.0f,
+                           (Rgb){18, 23, 31}, (Rgb){14, 17, 24}, 255);
+    stroke_round_rect(c, HOME_SUM_X, HOME_SUM_Y, HOME_SUM_W, HOME_SUM_H, 10.0f, 1, accent, 55);
+    fill_round_rect(c, HOME_SUM_X + 10, HOME_SUM_Y + 11, 36, 36, 10.0f, accent, 34);
+    draw_ui_icon(c, is_kcal ? ICON_FLAME : ICON_CLOCK,
+                 (float)(HOME_SUM_X + 28), (float)(HOME_SUM_Y + 29), 18.0f, accent, 250);
+
     char hm[24], kc[24], sline1[72], sline2[80];
     format_hm_short(ms.total_sec, hm, sizeof(hm));
     format_kcal_whole(ms.total_kcal_tenths, kc, sizeof(kc));
@@ -832,35 +1589,42 @@ static void draw_home_activity_panel(Canvas *c, const UiViewModel *vm, const UiA
                  (unsigned)ms.active_days, ms.active_days == 1u ? "day" : "days",
                  (unsigned)goal_days, (unsigned)ms.days_in_month, (unsigned)s->daily_time_goal_min);
     }
-    ui_font_draw(c, HOME_SUM_X + 14, HOME_SUM_Y + 8, sline1, 18, UI_FONT_BOLD, COL_WHITE, 255, 310, true);
-    ui_font_draw(c, HOME_SUM_X + 14, HOME_SUM_Y + 33, sline2, 14, UI_FONT_SEMIBOLD, accent, 255, 310, false);
+    ui_font_draw(c, HOME_SUM_X + 56, HOME_SUM_Y + 8, sline1, 18, UI_FONT_BOLD, COL_WHITE, 255, 272, true);
+    ui_font_draw(c, HOME_SUM_X + 56, HOME_SUM_Y + 33, sline2, 13, UI_FONT_SEMIBOLD, accent, 255, 274, false);
 
     fill_round_rect(c, 932, HOME_SUM_Y + 24, 180, 10, 5.0f, COL_INSET, 255);
-    int fill_w = ms.days_in_month ? (int)((180u * (unsigned)goal_days) / (unsigned)ms.days_in_month) : 0;
-    if (goal_days > 0u && fill_w < 8) fill_w = 8;
+    int fill_w = (int)(clampf(anim->month_bar.value, 0.0f, 1.0f) * 180.0f + 0.5f);
+    if (goal_days > 0u && fill_w < 10) fill_w = 10;
     if (fill_w > 180) fill_w = 180;
-    if (fill_w > 0) fill_round_rect(c, 932, HOME_SUM_Y + 24, fill_w, 10, 5.0f, accent, 255);
+    if (fill_w > 0) {
+        fill_grad_round_rect_v(c, 932, HOME_SUM_Y + 24, fill_w, 10, 5.0f,
+                               lighten_color(bar_col, 0.18f), darken_color(bar_col, 0.08f), 255);
+        fill_circle_aa(c, (float)(932 + fill_w - 5), (float)(HOME_SUM_Y + 29), 3.0f, COL_WHITE, 185);
+    }
     action(c, HOME_GOALS_X, HOME_GOALS_Y, HOME_GOALS_W, HOME_GOALS_H, "Goals", COL_BTN, 15);
 
     // Row 3: Live Morphing Grid (Monthly default <-> 16-week GitHub heatmap)
-    draw_activity_grid(c, &HOME_GRID_LAYOUT, vm, anim->grid_morph.value,
-                       year, month, today, selected, grid, grid_start);
+    draw_activity_grid(c, &HOME_GRID_LAYOUT, vm, anim, year, month, today, selected, grid, grid_start);
     focus_ring(c, HOME_GRID_LAYOUT.box_x, HOME_GRID_LAYOUT.box_y,
                HOME_GRID_LAYOUT.box_w, HOME_GRID_LAYOUT.box_h, focus[SETUP_FOCUS_ACTIVITY_GRID].value);
 
     // Row 4: Selected Day Summary + Direct Actions
-    fill_round_rect(c, HOME_DAY_X, HOME_DAY_Y, HOME_DAY_W, HOME_DAY_H, 10, (Rgb){16, 19, 23}, 255);
-    stroke_round_rect(c, HOME_DAY_X, HOME_DAY_Y, HOME_DAY_W, HOME_DAY_H, 10, 1, COL_SKY, 85);
+    fill_grad_round_rect_v(c, HOME_DAY_X, HOME_DAY_Y, HOME_DAY_W, HOME_DAY_H, 11.0f,
+                           (Rgb){18, 23, 31}, (Rgb){13, 16, 22}, 255);
+    stroke_round_rect(c, HOME_DAY_X, HOME_DAY_Y, HOME_DAY_W, HOME_DAY_H, 11.0f, 1, COL_SKY, 95);
+    fill_round_rect(c, HOME_DAY_X + 6, HOME_DAY_Y + 11, 4, 24, 2.0f, COL_SKY, 220);
     char dstr[40];
     format_date_long(selected, dstr, sizeof(dstr));
-    ui_font_draw(c, HOME_DAY_X + 14, HOME_DAY_Y + 12, dstr, 17, UI_FONT_BOLD, COL_WHITE, 255, 220, false);
+    ui_font_draw(c, HOME_DAY_X + 18, HOME_DAY_Y + 13, dstr, 17, UI_FONT_BOLD, COL_WHITE, 255, 220, false);
     if (activity_date_compare(selected, today) == 0) {
-        int dx = HOME_DAY_X + 20 + ui_font_measure(dstr, 17, UI_FONT_BOLD, false);
-        fill_round_rect(c, dx, HOME_DAY_Y + 10, 62, 22, 11, COL_SKY, 48);
-        ui_font_draw_centered(c, dx + 31, HOME_DAY_Y + 15, "TODAY", 12, UI_FONT_BOLD, COL_SKY, 255, false);
+        int dx = HOME_DAY_X + 24 + ui_font_measure(dstr, 17, UI_FONT_BOLD, false);
+        fill_round_rect(c, dx, HOME_DAY_Y + 11, 60, 22, 11.0f, COL_SKY, 48);
+        stroke_round_rect(c, dx, HOME_DAY_Y + 11, 60, 22, 11.0f, 1, COL_SKY, 130);
+        ui_font_draw_centered(c, dx + 30, HOME_DAY_Y + 16, "TODAY", 12, UI_FONT_BOLD, COL_SKY, 255, false);
     }
     char day_sum[72];
-    if (sel_rec.total_sec > 0u || sel_rec.total_kcal_tenths > 0u) {
+    bool has_act = sel_rec.total_sec > 0u || sel_rec.total_kcal_tenths > 0u;
+    if (has_act) {
         char dhm[24], dkc[24];
         format_hm_short(sel_rec.total_sec, dhm, sizeof(dhm));
         format_kcal_whole(sel_rec.total_kcal_tenths, dkc, sizeof(dkc));
@@ -869,14 +1633,17 @@ static void draw_home_activity_panel(Canvas *c, const UiViewModel *vm, const UiA
         snprintf(day_sum, sizeof(day_sum), "No activity logged");
     }
     int dsw = ui_font_measure(day_sum, 16, UI_FONT_BOLD, true);
-    ui_font_draw(c, HOME_DAY_X + HOME_DAY_W - 14 - dsw, HOME_DAY_Y + 13, day_sum, 16, UI_FONT_BOLD,
-                 (sel_rec.total_sec > 0u || sel_rec.total_kcal_tenths > 0u) ? accent : COL_MUTED, 255, 0, true);
+    ui_font_draw(c, HOME_DAY_X + HOME_DAY_W - 14 - dsw, HOME_DAY_Y + 14, day_sum, 16, UI_FONT_BOLD,
+                 has_act ? accent : COL_MUTED, 255, 0, true);
 
-    action(c, HOME_LOG_X, HOME_DAY_BTN_Y, HOME_LOG_W, HOME_DAY_BTN_H, "+ Log Entry", (Rgb){27, 73, 101}, 17);
-    action(c, HOME_DET_X, HOME_DAY_BTN_Y, HOME_DET_W, HOME_DAY_BTN_H, "Day Details", COL_BTN, 17);
+    action_icon(c, HOME_LOG_X, HOME_DAY_BTN_Y, HOME_LOG_W, HOME_DAY_BTN_H, ICON_PLUS,
+                "Log Entry", (Rgb){25, 82, 116}, 16);
+    action_icon(c, HOME_DET_X, HOME_DAY_BTN_Y, HOME_DET_W, HOME_DAY_BTN_H, ICON_CALENDAR,
+                "Day Details", COL_BTN, 16);
     char rides_lbl[36];
-    snprintf(rides_lbl, sizeof(rides_lbl), "Recent Rides (%u)", (unsigned)w->history.count);
-    action(c, HOME_RIDES_X, HOME_DAY_BTN_Y, HOME_RIDES_W, HOME_DAY_BTN_H, rides_lbl, COL_BTN, 16);
+    snprintf(rides_lbl, sizeof(rides_lbl), "Rides (%u)", (unsigned)w->history.count);
+    action_icon(c, HOME_RIDES_X, HOME_DAY_BTN_Y, HOME_RIDES_W, HOME_DAY_BTN_H, ICON_LIST,
+                rides_lbl, COL_BTN, 16);
     focus_ring(c, HOME_RIDES_X, HOME_DAY_BTN_Y, HOME_RIDES_W, HOME_DAY_BTN_H, focus[SETUP_FOCUS_HISTORY_VIEW].value);
 }
 
@@ -887,14 +1654,19 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, UiAnimator *anim
     const UiTransition *focus = anim->focus;
 
     // Left Column: Workout Setup
-    fill_round_rect(c, HOME_TAB_Z2_X - 4, HOME_TAB_Y - 4, HOME_STEP_W + 8, HOME_TAB_H + 8, 9, (Rgb){26, 28, 31}, 255);
-    int active_x = HOME_TAB_Z2_X + (int)(anim->tab.value * (HOME_TAB_INT_X - HOME_TAB_Z2_X) + 0.5f);
-    fill_round_rect(c, active_x, HOME_TAB_Y, HOME_TAB_W, HOME_TAB_H, 6, COL_GREEN, 255);
+    fill_round_rect(c, HOME_TAB_Z2_X - 4, HOME_TAB_Y - 4, HOME_STEP_W + 8, HOME_TAB_H + 8,
+                    10.0f, (Rgb){14, 18, 24}, 255);
+    stroke_round_rect(c, HOME_TAB_Z2_X - 4, HOME_TAB_Y - 4, HOME_STEP_W + 8, HOME_TAB_H + 8,
+                      10.0f, 1, COL_WHITE, 24);
+    int active_x = HOME_TAB_Z2_X + (int)(anim->tab.value * (float)(HOME_TAB_INT_X - HOME_TAB_Z2_X) + 0.5f);
+    fill_grad_round_rect_v(c, active_x, HOME_TAB_Y, HOME_TAB_W, HOME_TAB_H, 7.0f,
+                           lighten_color(COL_GREEN, 0.14f), darken_color(COL_GREEN, 0.14f), 255);
+    stroke_round_rect(c, active_x, HOME_TAB_Y, HOME_TAB_W, HOME_TAB_H, 7.0f, 1, COL_GREEN_LIGHT, 120);
     for (int i = 0; i < 2; ++i) {
-        float amount = i ? anim->tab.value : 1 - anim->tab.value;
-        ui_font_draw_centered(c, (i ? HOME_TAB_INT_X : HOME_TAB_Z2_X) + HOME_TAB_W / 2, HOME_TAB_Y + 9,
-                              i ? "Intervals" : "Zone 2 Steady", 18, UI_FONT_SEMIBOLD,
-                              mix_color((Rgb){196, 205, 214}, COL_WHITE, amount), 255, false);
+        float amount = i ? anim->tab.value : 1.0f - anim->tab.value;
+        ui_font_draw_centered(c, (i ? HOME_TAB_INT_X : HOME_TAB_Z2_X) + HOME_TAB_W / 2, HOME_TAB_Y + 10,
+                              i ? "Intervals" : "Zone 2 Steady", 17, UI_FONT_BOLD,
+                              mix_color((Rgb){176, 188, 204}, COL_WHITE, amount), 255, false);
     }
     focus_ring(c, HOME_TAB_Z2_X - 2, HOME_TAB_Y - 2, HOME_STEP_W + 4, HOME_TAB_H + 4, focus[SETUP_FOCUS_MODE].value);
 
@@ -902,8 +1674,11 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, UiAnimator *anim
     for (int i = 0; i < 4; ++i) {
         int x = HOME_PRE_X0 + i * (HOME_PRE_W + HOME_PRE_GAP);
         float active = anim->preset[i].value;
-        action(c, x, HOME_PRE_Y, HOME_PRE_W, HOME_PRE_H, labels[i], mix_color(COL_BTN, COL_GREEN, active), 17);
-        stroke_round_rect(c, x, HOME_PRE_Y, HOME_PRE_W, HOME_PRE_H, 8, 1, COL_GREEN_HI, (uint8_t)(active * 255));
+        action(c, x, HOME_PRE_Y, HOME_PRE_W, HOME_PRE_H, labels[i], mix_color(COL_BTN, COL_GREEN, active), 16);
+        if (active > 0.05f) {
+            stroke_round_rect(c, x, HOME_PRE_Y, HOME_PRE_W, HOME_PRE_H, 9.0f, 1,
+                              COL_GREEN_LIGHT, (uint8_t)(active * 220.0f));
+        }
     }
     focus_ring(c, HOME_PRE_X0, HOME_PRE_Y, HOME_STEP_W, HOME_PRE_H, focus[SETUP_FOCUS_PRESETS].value);
 
@@ -918,41 +1693,60 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, UiAnimator *anim
         workout_format_half_min(halves[row], value, sizeof(value));
         draw_home_stepper_row(c, y, fields[row], value, focus[SETUP_FOCUS_MAIN_MIN + row].value);
     }
-    float reveal = intervals ? anim->tab.value : 1 - anim->tab.value;
-    if (reveal < 1) fill_rect(c, HOME_STEP_X - 4, HOME_STEP_Y0 - 4, HOME_STEP_W + 8, 224,
-                              COL_CARD_DARK, (uint8_t)(100 * (1 - reveal)));
+    float reveal = intervals ? anim->tab.value : 1.0f - anim->tab.value;
+    if (reveal < 0.99f) fill_rect(c, HOME_STEP_X - 4, HOME_STEP_Y0 - 4, HOME_STEP_W + 8, 224,
+                                  COL_CARD_DARK, (uint8_t)(95.0f * (1.0f - reveal)));
 
-    // Compact Ride Options Box
+    // Compact Ride Options Box with crisp vector icons
     group_box(c, HOME_OPT_X, HOME_OPT_Y, HOME_OPT_W, HOME_OPT_H);
     char chip_txt[48];
-    draw_home_chip(c, HOME_CHIP_X0, HOME_CHIP_Y0, HOME_CHIP_W0, HOME_CHIP_H,
+    draw_home_chip(c, HOME_CHIP_X0, HOME_CHIP_Y0, HOME_CHIP_W0, HOME_CHIP_H, ICON_SPARK,
                    s->events_enabled ? "Quests: On" : "Quests: Off",
-                   mix_color(COL_BTN, COL_GREEN, anim->events.value), COL_WHITE, true,
+                   mix_color(COL_BTN, COL_GREEN, anim->events.value), COL_WHITE,
+                   s->events_enabled ? COL_GREEN_LIGHT : COL_MUTED, true,
                    focus[SETUP_FOCUS_EVENTS_TOGGLE].value);
-    draw_home_chip(c, HOME_CHIP_X1, HOME_CHIP_Y0, HOME_CHIP_W1, HOME_CHIP_H,
-                   workout_freq_label(s->event_freq), COL_INSET, COL_WHITE, s->events_enabled,
+    draw_home_chip(c, HOME_CHIP_X1, HOME_CHIP_Y0, HOME_CHIP_W1, HOME_CHIP_H, ICON_NONE,
+                   workout_freq_label(s->event_freq), COL_INSET, COL_WHITE, COL_WHITE, s->events_enabled,
                    focus[SETUP_FOCUS_EVENT_FREQ].value);
+    // Frequency intensity dots inside frequency chip
+    int freq_dots = (int)s->event_freq + 1;
+    for (int d = 0; d < 3; ++d) {
+        Rgb dcol = (d < freq_dots && s->events_enabled) ? COL_SKY : COL_DIM;
+        uint8_t da = (d < freq_dots && s->events_enabled) ? 240 : 70;
+        fill_circle_aa(c, (float)(HOME_CHIP_X1 + HOME_CHIP_W1 - 24 + d * 7), (float)(HOME_CHIP_Y0 + 18), 2.3f, dcol, da);
+    }
     snprintf(chip_txt, sizeof(chip_txt), "Events (%u)", (unsigned)w->event_pool.count);
-    draw_home_chip(c, HOME_CHIP_X2, HOME_CHIP_Y0, HOME_CHIP_W2, HOME_CHIP_H,
-                   chip_txt, COL_BTN, COL_BLUE_LIGHT, s->events_enabled,
+    draw_home_chip(c, HOME_CHIP_X2, HOME_CHIP_Y0, HOME_CHIP_W2, HOME_CHIP_H, ICON_LIST,
+                   chip_txt, COL_BTN, COL_BLUE_LIGHT, COL_SKY, s->events_enabled,
                    focus[SETUP_FOCUS_EVENTS_VIEW].value);
 
+    UiIconKind spk_icon = !s->sound_enabled ? ICON_SPEAKER_OFF :
+                          (s->sound_volume == SOUND_VOL_LOW ? ICON_SPEAKER_LOW :
+                           (s->sound_volume == SOUND_VOL_MED ? ICON_SPEAKER_MED : ICON_SPEAKER_HIGH));
     snprintf(chip_txt, sizeof(chip_txt), "Sound: %s", workout_volume_label(s->sound_enabled, s->sound_volume));
-    draw_home_chip(c, HOME_CHIP_X0, HOME_CHIP_Y1, HOME_CHIP_W0, HOME_CHIP_H,
-                   chip_txt, mix_color(COL_BTN, (Rgb){33, 86, 44}, anim->sound.value),
-                   s->sound_enabled ? COL_GREEN_LIGHT : COL_MUTED, true,
+    draw_home_chip(c, HOME_CHIP_X0, HOME_CHIP_Y1, HOME_CHIP_W0, HOME_CHIP_H, spk_icon,
+                   chip_txt, mix_color(COL_BTN, (Rgb){28, 78, 42}, anim->sound.value),
+                   s->sound_enabled ? COL_GREEN_LIGHT : COL_MUTED,
+                   s->sound_enabled ? COL_GREEN_HI : COL_MUTED, true,
                    focus[SETUP_FOCUS_SOUND].value);
-    draw_home_chip(c, HOME_CHIP_X1, HOME_CHIP_Y1, HOME_CHIP_W1, HOME_CHIP_H,
+    draw_home_chip(c, HOME_CHIP_X1, HOME_CHIP_Y1, HOME_CHIP_W1, HOME_CHIP_H, ICON_HEART,
                    s->profile.enabled ? "HR: 1 min" : "Heartbeat",
-                   s->profile.enabled ? (Rgb){27, 73, 101} : COL_BTN, COL_BLUE_LIGHT, true,
+                   s->profile.enabled ? (Rgb){26, 72, 104} : COL_BTN, COL_BLUE_LIGHT,
+                   s->profile.enabled ? COL_RED : COL_SKY, true,
                    focus[SETUP_FOCUS_HEARTBEAT].value);
-    draw_home_chip(c, HOME_CHIP_X2, HOME_CHIP_Y1, HOME_CHIP_W2, HOME_CHIP_H,
+    draw_home_chip(c, HOME_CHIP_X2, HOME_CHIP_Y1, HOME_CHIP_W2, HOME_CHIP_H, ICON_RUMBLE,
                    s->haptics_enabled ? "Rumble: On" : "Rumble: Off",
-                   mix_color(COL_BTN, COL_GREEN, anim->haptics.value), COL_WHITE, true,
+                   mix_color(COL_BTN, COL_GREEN, anim->haptics.value), COL_WHITE,
+                   s->haptics_enabled ? COL_GREEN_LIGHT : COL_MUTED, true,
                    focus[SETUP_FOCUS_HAPTICS].value);
 
     draw_ride_preview(c, s, anim);
-    action(c, HOME_START_X, HOME_START_Y, HOME_START_W, HOME_START_H, "START RIDE", COL_GREEN, 22);
+    if (focus[SETUP_FOCUS_START].value > 0.05f) {
+        draw_glow_round_rect(c, HOME_START_X, HOME_START_Y, HOME_START_W, HOME_START_H, 10.0f,
+                             COL_GREEN_HI, (uint8_t)(focus[SETUP_FOCUS_START].value * 160.0f));
+    }
+    action_icon(c, HOME_START_X, HOME_START_Y, HOME_START_W, HOME_START_H, ICON_PLAY,
+                "START RIDE", COL_GREEN, 22);
     focus_ring(c, HOME_START_X, HOME_START_Y, HOME_START_W, HOME_START_H, focus[SETUP_FOCUS_START].value);
 
     // Right Column: Live Monthly / GitHub Calorie & Time Tracker
@@ -961,17 +1755,18 @@ static void draw_setup_screen(Canvas *c, const UiViewModel *vm, UiAnimator *anim
     if (vm->hist_modal != HIST_MODAL_NONE) {
         ActivityDate today = {2025, 1, 1}, selected = {2025, 1, 1};
         resolve_view_calendar(vm, NULL, NULL, &today, &selected);
-        if (vm->hist_modal == HIST_MODAL_DAY_DETAIL) draw_day_detail_modal(c, vm, today, selected);
-        else if (vm->hist_modal == HIST_MODAL_MANUAL_ENTRY) draw_manual_entry_modal(c, vm);
-        else if (vm->hist_modal == HIST_MODAL_GOALS) draw_goals_modal(c, vm);
+        if (vm->hist_modal == HIST_MODAL_DAY_DETAIL) draw_day_detail_modal(c, vm, anim, today, selected);
+        else if (vm->hist_modal == HIST_MODAL_MANUAL_ENTRY) draw_manual_entry_modal(c, vm, anim);
+        else if (vm->hist_modal == HIST_MODAL_GOALS) draw_goals_modal(c, vm, anim);
     }
 }
 
 static void draw_profile(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
     const PulseProfile *p = &vm->workout->settings.profile;
     panel(c, LEFT_X, LEFT_Y, LEFT_W, LEFT_H, 16, COL_CARD_DARK);
-    ui_font_draw_centered(c, 340, 96, "Heartbeat", 30, UI_FONT_BOLD, COL_WHITE, 255, false);
-    ui_font_draw_centered(c, 340, 135, "Ride settings", 17, UI_FONT_REGULAR, COL_MUTED, 255, false);
+    draw_heart_icon(c, 250.0f, 111.0f, 18.0f, COL_RED, 240);
+    ui_font_draw_centered(c, 352, 96, "Heartbeat", 30, UI_FONT_BOLD, COL_WHITE, 255, false);
+    ui_font_draw_centered(c, 340, 134, "Ride pulse & calorie settings", 16, UI_FONT_REGULAR, COL_MUTED, 255, false);
     char age[16] = "--", kg[16] = "--";
     if (p->age) snprintf(age, sizeof(age), "%u", (unsigned)p->age);
     if (p->kg) snprintf(kg, sizeof(kg), "%u kg", (unsigned)p->kg);
@@ -996,18 +1791,19 @@ static void draw_profile(Canvas *c, const UiViewModel *vm, const UiAnimator *ani
         note = z2_note;
     }
     group_box(c, 52, 398, 576, 92);
-    ui_font_draw_wrapped(c, 68, 412, 544, 3, 23, note, 17, UI_FONT_REGULAR, COL_MUTED, 255, false);
-    ui_font_draw(c, 56, 505, "Estimates only. Not for medical use.", 17, UI_FONT_SEMIBOLD, COL_AMBER, 255, 560, false);
-    ui_font_draw(c, 56, 532, "Profile saves to the SD card when you leave.", 16, UI_FONT_REGULAR, COL_DIM, 255, 560, false);
+    fill_round_rect(c, 58, 408, 4, 72, 2.0f, ready ? COL_GREEN_HI : COL_SKY, 210);
+    ui_font_draw_wrapped(c, 74, 412, 538, 3, 23, note, 17, UI_FONT_REGULAR, COL_MUTED, 255, false);
+    fill_round_rect(c, 52, 500, 576, 30, 8.0f, COL_AMBER, 24);
+    ui_font_draw(c, 66, 506, "Estimates only. Not for medical use.", 16, UI_FONT_SEMIBOLD, COL_AMBER, 255, 548, false);
+    ui_font_draw(c, 56, 539, "Profile saves to the SD card when you leave.", 15, UI_FONT_REGULAR, COL_DIM, 255, 560, false);
     bool retry = vm->camera && vm->camera->reading.status != HR_IDLE;
-    action(c, STEP_X, SUB_BTN_Y, STEP_W, SUB_BTN_H, retry ? "Retry test" : "Start test", COL_GREEN, 19);
+    action_icon(c, STEP_X, SUB_BTN_Y, STEP_W, SUB_BTN_H, ICON_HEART,
+                retry ? "Retry test" : "Start test", COL_GREEN, 19);
 }
 
-// The upper tail of a repositioning spike should not set the vertical
-// scale for the whole chart. Use the 90th percentile of absolute changes.
 static float trace_scale(const float *v, unsigned n, float level) {
     float sorted[4 * HR_HZ];
-    if (!n || n > 4 * HR_HZ) return 1;
+    if (!n || n > 4 * HR_HZ) return 1.0f;
     for (unsigned i = 0; i < n; ++i) {
         float value = absf(v[i]);
         unsigned j = i;
@@ -1019,20 +1815,19 @@ static float trace_scale(const float *v, unsigned n, float level) {
     return scale > floor ? scale : floor;
 }
 
-static uint8_t scale_alpha(uint8_t base, uint8_t alpha) {
-    return (uint8_t)(((unsigned)base * (unsigned)alpha + 127u) / 255u);
-}
-
 static void draw_pulse_wave(Canvas *c, int x, int y, int w, int h,
                             const HeartReading *hr, const IrCamera *cam,
                             uint8_t box_alpha, uint8_t trace_alpha) {
     if (box_alpha == 0 || w <= 24 || h <= 24) return;
-    fill_round_rect(c, x, y, w, h, 9, (Rgb){8, 16, 21}, scale_alpha(242, box_alpha));
-    stroke_round_rect(c, x, y, w, h, 9, 1, COL_BLUE_LIGHT, scale_alpha(72, box_alpha));
+    fill_grad_round_rect_v(c, x, y, w, h, 11.0f, (Rgb){9, 18, 26}, (Rgb){6, 12, 18},
+                           scale_alpha(244, box_alpha));
+    stroke_round_rect(c, x, y, w, h, 11.0f, 1, COL_SKY, scale_alpha(86, box_alpha));
     for (int i = 1; i < 8; ++i)
-        fill_rect(c, x + i * w / 8, y + 6, 1, h - 12, COL_WHITE, scale_alpha(i % 2 ? 10 : 23, box_alpha));
+        fill_rect(c, x + i * w / 8, y + 7, 1, h - 14, COL_WHITE, scale_alpha(i % 2 ? 10 : 22, box_alpha));
     int mid_y = y + h / 2;
-    fill_rect(c, x + 8, mid_y, w - 16, 1, COL_WHITE, scale_alpha(45, box_alpha));
+    fill_rect(c, x + 8, y + h / 4, w - 16, 1, COL_WHITE, scale_alpha(14, box_alpha));
+    fill_rect(c, x + 8, mid_y, w - 16, 1, COL_WHITE, scale_alpha(44, box_alpha));
+    fill_rect(c, x + 8, y + (h * 3) / 4, w - 16, 1, COL_WHITE, scale_alpha(14, box_alpha));
     if (trace_alpha == 0) return;
 
     enum { SAMPLES = HR_HZ * 4 };
@@ -1042,15 +1837,17 @@ static void draw_pulse_wave(Canvas *c, int x, int y, int w, int h,
         usable = false;
     unsigned n = usable ? heart_wave(hr, wave, SAMPLES) : 0;
     Rgb ink = (hr && (hr->status == HR_OK || hr->status == HR_STEADY)) ? COL_TEAL : COL_SKY;
-    uint8_t line_a = scale_alpha(230, trace_alpha);
-    uint8_t edge_a = (uint8_t)(0.85f * (float)line_a + 0.5f);
+    uint8_t line_a = scale_alpha(238, trace_alpha);
+    uint8_t edge_a = (uint8_t)(0.82f * (float)line_a + 0.5f);
     float cy = (float)mid_y + 0.5f;
 
     if (n < 2) {
         fill_span(c, x + 8, x + w - 8, mid_y - 1, ink, edge_a);
         fill_span(c, x + 8, x + w - 8, mid_y, ink, line_a);
         fill_span(c, x + 8, x + w - 8, mid_y + 1, ink, edge_a);
+        fill_circle_aa(c, (float)(x + w - 8), cy, 8.0f, ink, scale_alpha(64, trace_alpha));
         fill_circle_aa(c, (float)(x + w - 8), cy, 4.0f, ink, trace_alpha);
+        fill_circle_aa(c, (float)(x + w - 8), cy, 1.8f, COL_WHITE, scale_alpha(210, trace_alpha));
         return;
     }
 
@@ -1058,7 +1855,7 @@ static void draw_pulse_wave(Canvas *c, int x, int y, int w, int h,
     float scale = trace_scale(wave, n, hr->raw);
     float x0 = (float)(x + 8);
     float span = (float)(w - 16);
-    float amp_h = (float)(h / 2 - 10);
+    float amp_h = (float)(h / 2 - 11);
     unsigned pad = SAMPLES - n;
     for (unsigned i = 0; i < SAMPLES; ++i) {
         px[i] = x0 + (float)i * span / (float)(SAMPLES - 1);
@@ -1072,8 +1869,28 @@ static void draw_pulse_wave(Canvas *c, int x, int y, int w, int h,
         }
     }
 
+    // Subtle translucent area gradient fill under the active waveform.
+    int bot_y = y + h - 5;
+    for (int ix = x + 8; ix < x + w - 8; ++ix) {
+        float fx = (float)ix + 0.5f;
+        float t_idx = clampf((fx - x0) * (float)(SAMPLES - 1) / span, 0.0f, (float)(SAMPLES - 1));
+        unsigned i0 = (unsigned)t_idx;
+        unsigned i1 = i0 + 1u < SAMPLES ? i0 + 1u : i0;
+        float frac = t_idx - (float)i0;
+        float wy = py[i0] + (py[i1] - py[i0]) * frac;
+        int sy = (int)(wy + 1.0f);
+        if (sy < y + 4) sy = y + 4;
+        int fill_h = bot_y - sy;
+        if (fill_h <= 1) continue;
+        for (int iy = sy; iy < bot_y; ++iy) {
+            float v = 1.0f - (float)(iy - sy) / (float)fill_h;
+            uint8_t fa = scale_alpha((uint8_t)(42.0f * v * v + 0.5f), trace_alpha);
+            if (fa > 1) blend_pixel(c, ix, iy, ink, fa);
+        }
+    }
+
     unsigned start_seg = pad > 1 ? pad - 1 : 0;
-    const float rad = 1.35f;
+    const float rad = 1.45f;
     const float cutoff = rad + 0.65f;
     const float cutoff_d2 = cutoff * cutoff;
     int gx0 = (int)(px[start_seg] - cutoff);
@@ -1120,23 +1937,28 @@ static void draw_pulse_wave(Canvas *c, int x, int y, int w, int h,
             }
         }
     }
-    fill_circle_aa(c, px[SAMPLES - 1], py[SAMPLES - 1], 4.0f, ink, trace_alpha);
+    fill_circle_aa(c, px[SAMPLES - 1], py[SAMPLES - 1], 8.5f, ink, scale_alpha(68, trace_alpha));
+    fill_circle_aa(c, px[SAMPLES - 1], py[SAMPLES - 1], 4.2f, ink, trace_alpha);
+    fill_circle_aa(c, px[SAMPLES - 1], py[SAMPLES - 1], 1.8f, COL_WHITE, scale_alpha(220, trace_alpha));
 }
 
 static void draw_light_map(Canvas *c, const IrCamera *cam) {
     if (!cam || !cam->reading.samples) return;
+    fill_round_rect(c, 704, 144, 112, 66, 10.0f, (Rgb){13, 18, 25}, 225);
+    stroke_round_rect(c, 704, 144, 112, 66, 10.0f, 1, COL_WHITE, 24);
     char frames[32];
     snprintf(frames, sizeof(frames), "%u", cam->reading.samples);
-    ui_font_draw_centered(c, 760, 158, frames, 26, UI_FONT_BOLD, COL_WHITE, 240, true);
-    ui_font_draw_centered(c, 760, 191, "FRAMES", 14, UI_FONT_BOLD, COL_MUTED, 255, false);
+    ui_font_draw_centered(c, 760, 156, frames, 25, UI_FONT_BOLD, COL_WHITE, 245, true);
+    ui_font_draw_centered(c, 760, 188, "FRAMES", 13, UI_FONT_BOLD, COL_MUTED, 230, false);
     if (cam->mode != IR_IMAGE) return;
-    fill_round_rect(c, 1096, 141, 110, 60, 6, COL_BLACK, 220);
+    fill_round_rect(c, 1094, 139, 114, 64, 8.0f, COL_BLACK, 235);
+    stroke_round_rect(c, 1094, 139, 114, 64, 8.0f, 1, COL_WHITE, 36);
     for (int i = 0; i < 50; ++i) {
         uint8_t v = cam->grid[i];
         Rgb color = v >= 250 ? COL_AMBER : (Rgb){v, v, v};
-        fill_rect(c, 1101 + (i % 10) * 10, 146 + (i / 10) * 10, 9, 9, color, 255);
+        fill_round_rect(c, 1101 + (i % 10) * 10, 146 + (i / 10) * 10, 8, 8, 2.0f, color, 255);
     }
-    ui_font_draw_centered(c, 1151, 207, "IR LIGHT", 14, UI_FONT_BOLD, COL_MUTED, 255, false);
+    ui_font_draw_centered(c, 1151, 208, "IR LIGHT", 13, UI_FONT_BOLD, COL_MUTED, 235, false);
 }
 
 static const char *pulse_status(const IrCamera *cam, const HeartReading *h) {
@@ -1167,12 +1989,23 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         const char *mode = cam->mode == IR_IMAGE ? "Image - dim" : "Camera setup";
         snprintf(route, sizeof(route), "IR TEST  /  %s  /  %s", controller, mode);
     }
-    ui_font_draw_centered(c, cx, 101, route, 17, UI_FONT_SEMIBOLD, COL_BLUE_LIGHT, 255, false);
+    int rw = ui_font_measure(route, 15, UI_FONT_SEMIBOLD, false) + 28;
+    fill_round_rect(c, cx - rw / 2, 95, rw, 26, 13.0f, COL_SKY, 28);
+    stroke_round_rect(c, cx - rw / 2, 95, rw, 26, 13.0f, 1, COL_SKY, 90);
+    ui_font_draw_centered(c, cx, 101, route, 15, UI_FONT_SEMIBOLD, COL_BLUE_LIGHT, 255, false);
+
     char text[100] = "--";
     draw_light_map(c, cam);
     if (h->status == HR_OK) snprintf(text, sizeof(text), "%u", h->bpm);
-    ui_font_draw_centered(c, cx, 130, text, 82, UI_FONT_BOLD, COL_WHITE, 255, true);
-    ui_font_draw_centered(c, cx, 218, "ESTIMATED BPM", 15, UI_FONT_BOLD, COL_MUTED, 255, false);
+    draw_text_centered_shadow(c, cx, 130, text, 82, UI_FONT_BOLD, COL_WHITE, 255, true, 120);
+    float h_beat = 0.0f;
+    if (cam && (cam->running || h->status == HR_OK)) {
+        h_beat = 0.5f + 0.5f * sin_rad_ui((float)(vm->now_ms % 850ULL) * (TWO_PI_UI / 850.0f));
+    }
+    draw_heart_icon(c, (float)cx - 68.0f, 224.0f, 12.0f + 2.4f * h_beat,
+                    h->status == HR_OK ? COL_GREEN_HI : COL_RED, 235);
+    ui_font_draw_centered(c, cx + 8, 217, "ESTIMATED BPM", 15, UI_FONT_BOLD, COL_MUTED, 255, false);
+
     Rgb tone = h->status == HR_OK ? COL_GREEN_LIGHT :
                h->status == HR_WEAK || h->status >= HR_UNAVAILABLE ? COL_AMBER : COL_SKY;
     if (cam && cam->running && cam->quality >= IR_FLAT) tone = COL_AMBER;
@@ -1187,26 +2020,32 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
         if (zone == HR_ZONE_BELOW) tone = COL_SKY;
         else if (zone == HR_ZONE_ABOVE) tone = COL_AMBER;
     }
-    ui_font_draw_centered(c, cx, 252, status_line, 19, UI_FONT_SEMIBOLD, tone, 255, false);
+    int sw = ui_font_measure(status_line, 17, UI_FONT_SEMIBOLD, false) + 30;
+    if (sw > 528) sw = 528;
+    fill_round_rect(c, cx - sw / 2, 246, sw, 32, 16.0f, tone, 28);
+    stroke_round_rect(c, cx - sw / 2, 246, sw, 32, 16.0f, 1, tone, 110);
+    ui_font_draw_centered(c, cx, 254, status_line, 17, UI_FONT_SEMIBOLD, tone, 255, false);
+
     uint8_t trace_a = 180;
     if (cam && cam->running)
         trace_a = (uint8_t)(clampf(anim ? anim->pulse.value : 1.0f, 0.0f, 1.0f) * 255.0f + 0.5f);
     else if (h->status == HR_OK) trace_a = 255;
     else if (h->status == HR_IDLE) trace_a = 115;
     draw_pulse_wave(c, 698, 296, 520, 128, h, cam, 255, trace_a);
+
     if (h->error) snprintf(text, sizeof(text), "IR error 0x%08X  *  %u frames", (unsigned)h->error, h->samples);
     else if (h->samples && cam) {
         char fps[20] = "-- fps";
         if (cam->fps) snprintf(fps, sizeof(fps), "%u fps", cam->fps);
         snprintf(text, sizeof(text), "IR %.3f  *  %s  *  %u%% near white", (double)h->raw, fps, cam->clipped_pct);
-    }
-    else if (h->status == HR_IDLE) snprintf(text, sizeof(text), "Press A or tap Start test");
+    } else if (h->status == HR_IDLE) snprintf(text, sizeof(text), "Press A or tap Start test");
     else snprintf(text, sizeof(text), "0 frames  *  %s", cam && cam->running ? "Starting" : "Test stopped");
-    ui_font_draw(c, 698, 438, text, 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, 398, false);
+    ui_font_draw(c, 698, 439, text, 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, 398, false);
     if (cam && cam->running && h->samples) {
         uint64_t elapsed = vm->now_ms >= cam->started_ms ? vm->now_ms - cam->started_ms : 0;
         snprintf(text, sizeof(text), "Live %us", (unsigned)(elapsed / 1000));
-        ui_font_draw(c, 1126, 438, text, 16, UI_FONT_BOLD, COL_SKY, 255, 95, true);
+        fill_round_rect(c, 1116, 434, 102, 26, 13.0f, COL_SKY, 32);
+        ui_font_draw_centered(c, 1167, 440, text, 15, UI_FONT_BOLD, COL_SKY, 255, true);
     }
     const char *help = "Rest your thumb lightly over the dark window at the bottom of the right Joy-Con and hold still.";
     if (h->status == HR_OK)
@@ -1228,13 +2067,14 @@ static void draw_heartbeat_screen(Canvas *c, const UiViewModel *vm, const UiAnim
             help = "The camera is updating too slowly. Press A to retry.";
         else help = "Keep your thumb still with light contact. Checks run continuously until a steady heartbeat pattern locks your BPM.";
     }
-    ui_font_draw_wrapped(c, 698, 489, 515, 3, 23, help, 17, UI_FONT_REGULAR, COL_WHITE, 245, false);
+    group_box(c, 694, 474, 526, 86);
+    ui_font_draw_wrapped(c, 710, 486, 496, 3, 22, help, 16, UI_FONT_REGULAR, COL_WHITE, 240, false);
     if (cam && cam->running) {
-        action(c, HEART_STOP_X, SUB_BTN_Y, HEART_STOP_W, SUB_BTN_H, "Stop test", COL_DANGER, 19);
+        action_icon(c, HEART_STOP_X, SUB_BTN_Y, HEART_STOP_W, SUB_BTN_H, ICON_STOP, "Stop test", COL_DANGER, 19);
     } else {
         ui_font_draw(c, 698, 595, "Test readings are discarded.", 16, UI_FONT_REGULAR, COL_DIM, 255, 285, false);
     }
-    action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_BTN, 19);
+    action_icon(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, ICON_CHEVRON_LEFT, "Back", COL_BTN, 19);
 }
 
 static void format_epoch_short(uint64_t epoch_sec, char *out, size_t cap) {
@@ -1255,8 +2095,6 @@ static void format_epoch_short(uint64_t epoch_sec, char *out, size_t cap) {
     snprintf(out, cap, "%s %d, %02d:%02d", MONTHS[m], tmv->tm_mday, tmv->tm_hour, tmv->tm_min);
 }
 
-// Restrict moving rows to a sub-surface. Text as well as shapes is clipped
-// by the existing blitters, without a second screen-sized framebuffer.
 static Canvas list_surface(Canvas *c, int y, int height) {
     if (y >= c->h) return (Canvas){0};
     Canvas rows = *c;
@@ -1268,49 +2106,51 @@ static Canvas list_surface(Canvas *c, int y, int height) {
 static void scroll_thumb(Canvas *c, int x, int y, int height, unsigned count, unsigned visible, float offset) {
     if (count <= visible) return;
     int h = (int)(height * visible / count);
-    if (h < 18) h = 18;
-    int top = (int)((height - h) * clampf(offset / (count - visible), 0, 1) + 0.5f);
-    fill_round_rect(c, x, y, 5, height, 2, COL_WHITE, 28);
-    fill_round_rect(c, x, y + top, 5, h, 2, COL_BLUE_LIGHT, 232);
+    if (h < 22) h = 22;
+    int top = (int)((float)(height - h) * clampf(offset / (float)(count - visible), 0.0f, 1.0f) + 0.5f);
+    fill_round_rect(c, x, y, 6, height, 3.0f, COL_WHITE, 26);
+    fill_round_rect(c, x, y + top, 6, h, 3.0f, COL_SKY, 235);
 }
 
 static void list_title(Canvas *c, const char *title, const char *sub) {
     panel(c, SUB_X, SUB_Y - 8, SUB_W, SUB_H + 8, 16, COL_CARD_DARK);
-    ui_font_draw_centered(c, 640, 78, title, 26, UI_FONT_BOLD, COL_WHITE, 255, false);
-    ui_font_draw_centered(c, 640, 113, sub, 16, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, false);
+    draw_text_centered_shadow(c, 640, 78, title, 26, UI_FONT_BOLD, COL_WHITE, 255, false, 100);
+    ui_font_draw_centered(c, 640, 113, sub, 15, UI_FONT_REGULAR, COL_BLUE_LIGHT, 240, false);
 }
 
 static void draw_events_screen(Canvas *c, const UiViewModel *vm, float offset) {
     const EventList *pool = &vm->workout->event_pool;
     char heading[56];
-    snprintf(heading, sizeof(heading), "Customize Events (%u)", (unsigned)pool->count);
+    snprintf(heading, sizeof(heading), "Customize Side-Quests (%u)", (unsigned)pool->count);
     list_title(c, heading, "Add or edit directly on Switch, or edit sdmc:/switch/nxbiketracker/events.txt");
     Canvas rows = list_surface(c, SUB_LIST_Y0, SUB_VISIBLE * SUB_ROW_DY - 8);
     unsigned first = (unsigned)offset;
     for (unsigned i = first; i < pool->count && i <= first + SUB_VISIBLE && rows.fb; ++i) {
-        int ry = (int)(i * SUB_ROW_DY) - (int)(offset * SUB_ROW_DY + 0.5f);
+        int ry = (int)(i * SUB_ROW_DY) - (int)(offset * (float)SUB_ROW_DY + 0.5f);
         if (ry >= rows.h) break;
         group_box(&rows, 60, ry, SUB_W - 48, SUB_ROW_H);
+        fill_round_rect(&rows, 74, ry + 13, 44, 34, 10.0f, COL_GREEN_HI, 32);
+        stroke_round_rect(&rows, 74, ry + 13, 44, 34, 10.0f, 1, COL_GREEN_HI, 95);
         char idx[16];
         snprintf(idx, sizeof(idx), "%02u", i + 1);
-        ui_font_draw_centered(&rows, 98, ry + 21, idx, 18, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, true);
+        ui_font_draw_centered(&rows, 96, ry + 22, idx, 16, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, true);
         const char *entry = pool->items[i];
-        bool wrap = ui_font_measure(entry, 19, UI_FONT_REGULAR, false) > 880;
+        bool wrap = ui_font_measure(entry, 18, UI_FONT_REGULAR, false) > 880;
         if (wrap)
-            ui_font_draw_wrapped(&rows, 140, ry + 9, 880, 2, 23, entry, 17,
+            ui_font_draw_wrapped(&rows, 136, ry + 9, 884, 2, 22, entry, 16,
                                  UI_FONT_REGULAR, COL_WHITE, 255, false);
-        else ui_font_draw(&rows, 140, ry + 20, entry, 19, UI_FONT_REGULAR, COL_WHITE, 255, 880, false);
-        action(&rows, EVT_EDIT_X, ry + 10, EVT_EDIT_W, 40, "Edit", COL_BTN, 16);
+        else ui_font_draw(&rows, 136, ry + 21, entry, 18, UI_FONT_REGULAR, COL_WHITE, 255, 884, false);
+        action(&rows, EVT_EDIT_X, ry + 10, EVT_EDIT_W, 40, "Edit", COL_BTN, 15);
         if (pool->count > 1u)
-            action(&rows, EVT_DEL_X, ry + 10, EVT_DEL_W, 40, "Del", (Rgb){106, 25, 28}, 16);
+            action(&rows, EVT_DEL_X, ry + 10, EVT_DEL_W, 40, "Del", (Rgb){112, 28, 32}, 15);
     }
     if (!pool->count) ui_font_draw_centered(c, 640, 320, "Reload the file or restore the default events.",
                                              20, UI_FONT_REGULAR, COL_MUTED, 255, false);
     scroll_thumb(c, 1228, SUB_LIST_Y0, rows.h, pool->count, SUB_VISIBLE, offset);
-    action(c, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H, "Reload File", COL_BTN, 19);
-    action(c, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H, "Reset Defaults", COL_BTN, 19);
-    action(c, SUB_ADD_X, SUB_BTN_Y, SUB_ADD_W, SUB_BTN_H, "Add Event", (Rgb){27, 73, 101}, 19);
-    action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_GREEN, 19);
+    action_icon(c, SUB_RELOAD_X, SUB_BTN_Y, SUB_RELOAD_W, SUB_BTN_H, ICON_REFRESH, "Reload File", COL_BTN, 18);
+    action(c, SUB_RESET_X, SUB_BTN_Y, SUB_RESET_W, SUB_BTN_H, "Reset Defaults", COL_BTN, 18);
+    action_icon(c, SUB_ADD_X, SUB_BTN_Y, SUB_ADD_W, SUB_BTN_H, ICON_PLUS, "Add Event", (Rgb){25, 82, 116}, 18);
+    action_icon(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, ICON_CHEVRON_LEFT, "Back", COL_GREEN, 18);
 }
 
 static void format_pulse_summary(const PulseSummary *s, char *out, size_t size) {
@@ -1362,34 +2202,62 @@ static void format_date_long(ActivityDate d, char *out, size_t cap) {
              (unsigned)d.day, activity_month_short(d.month), (unsigned)d.year);
 }
 
-static Rgb grid_cell_color(const ActivityDayRecord *rec, ActivityMetric metric) {
-    uint8_t lvl = metric == ACT_METRIC_KCAL ? rec->kcal_level : rec->time_level;
-    if (lvl == 0u) return rec->is_weekend ? COL_GRID_WEEKEND : COL_GRID_EMPTY;
-    if (metric == ACT_METRIC_KCAL) {
-        return lvl == 3u ? COL_KCAL_L3 : (lvl == 2u ? COL_KCAL_L2 : COL_KCAL_L1);
+static Rgb grid_cell_color(const ActivityDayRecord *rec, float metric_t) {
+    Rgb tcol = rec->time_level == 0u ? (rec->is_weekend ? COL_GRID_WEEKEND : COL_GRID_EMPTY) :
+               (rec->time_level == 3u ? COL_TIME_L3 : (rec->time_level == 2u ? COL_TIME_L2 : COL_TIME_L1));
+    Rgb kcol = rec->kcal_level == 0u ? (rec->is_weekend ? COL_GRID_WEEKEND : COL_GRID_EMPTY) :
+               (rec->kcal_level == 3u ? COL_KCAL_L3 : (rec->kcal_level == 2u ? COL_KCAL_L2 : COL_KCAL_L1));
+    return mix_color(tcol, kcol, metric_t);
+}
+
+static bool grid_cell_center(const GridLayout *g, uint16_t year, uint8_t month,
+                             ActivityDate grid_start, ActivityDate target, float morph,
+                             float *out_cx, float *out_cy) {
+    float t = clampf(morph, 0.0f, 1.0f);
+    ActivityDate month_end = {year, month, activity_days_in_month(year, month)};
+    int32_t idx = activity_date_to_days(target) - activity_date_to_days(grid_start);
+    if (idx < 0 || idx >= ACTIVITY_GRID_DAYS || activity_date_compare(target, month_end) > 0) return false;
+    int col = idx / 7;
+    int row = idx % 7;
+    float gh_cx = (float)(g->gh_x0 + col * g->gh_pitch) + (float)g->gh_cell * 0.5f;
+    float gh_cy = (float)(g->gh_y0 + row * g->gh_pitch) + (float)g->gh_cell * 0.5f;
+    if (target.year == year && target.month == month) {
+        uint8_t first_dow = activity_day_of_week((ActivityDate){year, month, 1});
+        int slot = (int)first_dow + (int)target.day - 1;
+        int mcol = slot % 7;
+        int mrow = slot / 7;
+        float m_cx = (float)(g->m_x0 + mcol * g->m_col_w) + (float)g->m_col_w * 0.5f;
+        float m_cy = (float)(g->m_y0 + mrow * g->m_row_pitch) + (float)g->m_orb * 0.5f;
+        if (out_cx) *out_cx = m_cx + (gh_cx - m_cx) * t;
+        if (out_cy) *out_cy = m_cy + (gh_cy - m_cy) * t;
+        return true;
     }
-    return lvl == 3u ? COL_TIME_L3 : (lvl == 2u ? COL_TIME_L2 : COL_TIME_L1);
+    if (t < 0.05f) return false;
+    if (out_cx) *out_cx = gh_cx;
+    if (out_cy) *out_cy = gh_cy;
+    return true;
 }
 
 static void draw_grid_orb(Canvas *c, const ActivityDayRecord *rec, ActivityMetric metric,
-                          ActivityDate today, ActivityDate selected, float cx, float cy,
+                          float metric_t, ActivityDate today, float cx, float cy,
                           float size, float radius, float alpha, float num_alpha) {
     if (size <= 1.0f || alpha <= 0.01f) return;
     int x = (int)(cx - size * 0.5f + 0.5f);
     int y = (int)(cy - size * 0.5f + 0.5f);
     int sz = (int)(size + 0.5f);
     uint8_t a = (uint8_t)(clampf(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
-    Rgb fill = grid_cell_color(rec, metric);
-    fill_round_rect(c, x, y, sz, sz, radius, fill, a);
-
+    Rgb fill = grid_cell_color(rec, metric_t);
+    uint8_t lvl = metric == ACT_METRIC_KCAL ? rec->kcal_level : rec->time_level;
+    fill_grad_round_rect_v(c, x, y, sz, sz, radius,
+                           lighten_color(fill, lvl >= 2u ? 0.14f : 0.05f),
+                           darken_color(fill, 0.12f), a);
+    if (lvl == 3u) {
+        stroke_round_rect(c, x, y, sz, sz, radius, 1, lighten_color(fill, 0.35f), scale_alpha(150, a));
+    }
     if (activity_date_compare(rec->date, today) == 0) {
         stroke_round_rect(c, x, y, sz, sz, radius, 2, COL_WHITE, a);
     }
-    if (activity_date_compare(rec->date, selected) == 0) {
-        stroke_round_rect(c, x - 3, y - 3, sz + 6, sz + 6, radius + 3.0f, 2, COL_SKY, a);
-    }
     if (num_alpha > 0.02f) {
-        uint8_t lvl = metric == ACT_METRIC_KCAL ? rec->kcal_level : rec->time_level;
         Rgb txt_col = lvl >= 2u ? (metric == ACT_METRIC_KCAL && lvl == 3u ? COL_BLACK : COL_WHITE)
                                 : (rec->is_weekend ? COL_MUTED : COL_WHITE);
         uint8_t na = (uint8_t)(clampf(num_alpha * alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
@@ -1400,12 +2268,14 @@ static void draw_grid_orb(Canvas *c, const ActivityDayRecord *rec, ActivityMetri
     }
 }
 
-static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel *vm, float morph,
-                               uint16_t year, uint8_t month, ActivityDate today,
-                               ActivityDate selected, const ActivityDayRecord grid[ACTIVITY_GRID_DAYS],
+static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel *vm,
+                               const UiAnimator *anim, uint16_t year, uint8_t month,
+                               ActivityDate today, ActivityDate selected,
+                               const ActivityDayRecord grid[ACTIVITY_GRID_DAYS],
                                ActivityDate grid_start) {
     if (g->draw_box) group_box(c, g->box_x, g->box_y, g->box_w, g->box_h);
-    float t = clampf(morph, 0.0f, 1.0f);
+    float t = clampf(anim->grid_morph.value, 0.0f, 1.0f);
+    float mt = clampf(anim->act_metric.value, 0.0f, 1.0f);
     ActivityMetric metric = vm->activity_metric;
     uint8_t dim = activity_days_in_month(year, month);
     ActivityDate month_end = {year, month, dim};
@@ -1421,7 +2291,8 @@ static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel
         uint8_t ha = (uint8_t)(m_hdr_a * 255.0f + 0.5f);
         for (int col = 0; col < 7; ++col) {
             int cx = g->m_x0 + col * g->m_col_w + g->m_col_w / 2;
-            ui_font_draw_centered(c, cx, g->hdr_y, WDAYS[col], 14, UI_FONT_BOLD, COL_MUTED, ha, false);
+            ui_font_draw_centered(c, cx, g->hdr_y, WDAYS[col], 14, UI_FONT_BOLD,
+                                  col >= 5 ? COL_DIM : COL_MUTED, ha, false);
         }
     }
 
@@ -1488,7 +2359,7 @@ static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel
                     float cx = (float)(g->gh_x0 + col * g->gh_pitch) + (float)g->gh_cell * 0.5f;
                     float cy = (float)(g->gh_y0 + row * g->gh_pitch) + (float)g->gh_cell * 0.5f;
                     float rad = sz * 0.5f + (gh_rad - sz * 0.5f) * lt;
-                    draw_grid_orb(c, rec, metric, today, selected, cx, cy, sz, rad, lt, 0.0f);
+                    draw_grid_orb(c, rec, metric, mt, today, cx, cy, sz, rad, lt, 0.0f);
                 }
             }
         }
@@ -1512,8 +2383,20 @@ static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel
             float cy = m_cy + (gh_cy - m_cy) * t;
             float sz = (float)g->m_orb + ((float)g->gh_cell - (float)g->m_orb) * t;
             float rad = m_rad + (gh_rad - m_rad) * t;
-            draw_grid_orb(c, rec, metric, today, selected, cx, cy, sz, rad, 1.0f, num_a);
+            draw_grid_orb(c, rec, metric, mt, today, cx, cy, sz, rad, 1.0f, num_a);
         }
+    }
+
+    // Gliding glowing sky-blue selection halo.
+    if (anim->has_sel_pos) {
+        bool in_month = selected.year == year && selected.month == month;
+        float sz = in_month ? ((float)g->m_orb + ((float)g->gh_cell - (float)g->m_orb) * t) : (float)g->gh_cell;
+        float rad = in_month ? (m_rad + (gh_rad - m_rad) * t) : gh_rad;
+        int sx = (int)(anim->sel_x.value - sz * 0.5f + 0.5f);
+        int sy = (int)(anim->sel_y.value - sz * 0.5f + 0.5f);
+        int ssz = (int)(sz + 0.5f);
+        draw_glow_round_rect(c, sx - 3, sy - 3, ssz + 6, ssz + 6, rad + 3.0f, COL_SKY, 140);
+        stroke_round_rect(c, sx - 3, sy - 3, ssz + 6, ssz + 6, rad + 3.0f, 2, COL_SKY, 255);
     }
 
     // Legend row at bottom of grid
@@ -1522,9 +2405,9 @@ static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel
     ui_font_draw(c, lx, ly + 1, "Less", 13, UI_FONT_REGULAR, COL_MUTED, 235, 0, false);
     const Rgb swatches[4] = {
         COL_GRID_EMPTY,
-        metric == ACT_METRIC_KCAL ? COL_KCAL_L1 : COL_TIME_L1,
-        metric == ACT_METRIC_KCAL ? COL_KCAL_L2 : COL_TIME_L2,
-        metric == ACT_METRIC_KCAL ? COL_KCAL_L3 : COL_TIME_L3,
+        mix_color(COL_TIME_L1, COL_KCAL_L1, mt),
+        mix_color(COL_TIME_L2, COL_KCAL_L2, mt),
+        mix_color(COL_TIME_L3, COL_KCAL_L3, mt),
     };
     for (int i = 0; i < 4; ++i) {
         fill_round_rect(c, lx + 40 + i * 20, ly, 15, 15, 3.5f, swatches[i], 255);
@@ -1540,27 +2423,41 @@ static void draw_activity_grid(Canvas *c, const GridLayout *g, const UiViewModel
                  UI_FONT_REGULAR, COL_DIM, 235, 0, false);
 }
 
-static void draw_activity_left_card(Canvas *c, const UiViewModel *vm, uint16_t year, uint8_t month,
-                                    ActivityDate today, ActivityDate selected,
-                                    const ActivityMonthSummary *ms, const ActivityDayRecord *sel_rec) {
+static void draw_activity_left_card(Canvas *c, const UiViewModel *vm, const UiAnimator *anim,
+                                    uint16_t year, uint8_t month, ActivityDate today,
+                                    ActivityDate selected, const ActivityMonthSummary *ms,
+                                    const ActivityDayRecord *sel_rec) {
     const WorkoutSettings *s = &vm->workout->settings;
+    float mt = clampf(anim->act_metric.value, 0.0f, 1.0f);
     bool is_kcal = vm->activity_metric == ACT_METRIC_KCAL;
-    Rgb accent = is_kcal ? COL_AMBER : COL_GREEN_LIGHT;
+    Rgb accent = mix_color(COL_GREEN_LIGHT, COL_AMBER, mt);
+    Rgb bar_col = mix_color(COL_GREEN_HI, COL_AMBER, mt);
     group_box(c, ACT_LEFT_X, ACT_LEFT_Y, ACT_LEFT_W, ACT_LEFT_H);
 
     // Month navigation row
-    action(c, ACT_PREV_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H, "<", COL_BTN, 20);
+    action_icon(c, ACT_PREV_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H, ICON_CHEVRON_LEFT, "", COL_BTN, 19);
     char mtitle[32];
     snprintf(mtitle, sizeof(mtitle), "%s %u", activity_month_name(month), (unsigned)year);
-    ui_font_draw_centered(c, ACT_MONTH_LBL_X + ACT_MONTH_LBL_W / 2, ACT_NAV_Y + 10,
+    ui_font_draw_centered(c, ACT_MONTH_LBL_X + ACT_MONTH_LBL_W / 2, ACT_NAV_Y + 11,
                           mtitle, 19, UI_FONT_BOLD, COL_WHITE, 255, false);
-    action(c, ACT_NEXT_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H, ">", COL_BTN, 20);
+    action_icon(c, ACT_NEXT_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H, ICON_CHEVRON_RIGHT, "", COL_BTN, 19);
 
-    // Metric toggle (Time | Calories)
-    action(c, ACT_METRIC_TIME_X, ACT_METRIC_Y, ACT_METRIC_W, ACT_METRIC_H, "Time",
-           !is_kcal ? COL_GREEN : COL_BTN, 17);
-    action(c, ACT_METRIC_KCAL_X, ACT_METRIC_Y, ACT_METRIC_W, ACT_METRIC_H, "Calories",
-           is_kcal ? (Rgb){168, 96, 12} : COL_BTN, 17);
+    // Animated sliding metric toggle (Time | Calories)
+    int mbox_w = ACT_METRIC_KCAL_X + ACT_METRIC_W - ACT_METRIC_TIME_X;
+    fill_round_rect(c, ACT_METRIC_TIME_X, ACT_METRIC_Y, mbox_w, ACT_METRIC_H, 10.0f, (Rgb){14, 17, 23}, 255);
+    stroke_round_rect(c, ACT_METRIC_TIME_X, ACT_METRIC_Y, mbox_w, ACT_METRIC_H, 10.0f, 1, COL_WHITE, 26);
+    int pill_x = ACT_METRIC_TIME_X + 2 + (int)(mt * (float)(ACT_METRIC_KCAL_X - ACT_METRIC_TIME_X) + 0.5f);
+    Rgb pill_col = mix_color(COL_GREEN, (Rgb){182, 102, 14}, mt);
+    fill_grad_round_rect_v(c, pill_x, ACT_METRIC_Y + 2, ACT_METRIC_W - 4, ACT_METRIC_H - 4, 8.0f,
+                           lighten_color(pill_col, 0.12f), darken_color(pill_col, 0.12f), 255);
+    draw_ui_icon(c, ICON_CLOCK, (float)(ACT_METRIC_TIME_X + 44), (float)(ACT_METRIC_Y + 19), 15.0f,
+                 mix_color(COL_WHITE, COL_MUTED, mt), 245);
+    ui_font_draw_centered(c, ACT_METRIC_TIME_X + ACT_METRIC_W / 2 + 10, ACT_METRIC_Y + 10, "Time", 16,
+                          UI_FONT_SEMIBOLD, mix_color(COL_WHITE, COL_MUTED, mt), 255, false);
+    draw_ui_icon(c, ICON_FLAME, (float)(ACT_METRIC_KCAL_X + 34), (float)(ACT_METRIC_Y + 19), 15.0f,
+                 mix_color(COL_MUTED, COL_WHITE, mt), 245);
+    ui_font_draw_centered(c, ACT_METRIC_KCAL_X + ACT_METRIC_W / 2 + 10, ACT_METRIC_Y + 10, "Calories", 16,
+                          UI_FONT_SEMIBOLD, mix_color(COL_MUTED, COL_WHITE, mt), 255, false);
 
     // Monthly totals
     char hero[40], sub[80], goal_line[80];
@@ -1586,26 +2483,32 @@ static void draw_activity_left_card(Canvas *c, const UiViewModel *vm, uint16_t y
     ui_font_draw(c, 76, 310, sub, 15, UI_FONT_REGULAR, COL_MUTED, 255, 328, false);
     ui_font_draw(c, 76, 336, goal_line, 15, UI_FONT_SEMIBOLD, accent, 255, 328, false);
 
-    // Monthly active-days progress bar
+    // Smooth monthly active-days progress bar
     fill_round_rect(c, 76, 366, 328, 10, 5.0f, COL_INSET, 255);
     uint8_t goal_days = is_kcal ? ms->kcal_goal_days : ms->time_goal_days;
-    int fill_w = ms->days_in_month ? (int)((328u * (unsigned)goal_days) / (unsigned)ms->days_in_month) : 0;
+    int fill_w = (int)(clampf(anim->month_bar.value, 0.0f, 1.0f) * 328.0f + 0.5f);
     if (goal_days > 0u && fill_w < 10) fill_w = 10;
     if (fill_w > 328) fill_w = 328;
-    if (fill_w > 0) fill_round_rect(c, 76, 366, fill_w, 10, 5.0f, accent, 255);
+    if (fill_w > 0) {
+        fill_grad_round_rect_v(c, 76, 366, fill_w, 10, 5.0f,
+                               lighten_color(bar_col, 0.16f), darken_color(bar_col, 0.08f), 255);
+        fill_circle_aa(c, (float)(76 + fill_w - 5), 371.0f, 3.0f, COL_WHITE, 190);
+    }
     char bar_lbl[64];
     snprintf(bar_lbl, sizeof(bar_lbl), "%u / %u days hit %s goal",
              (unsigned)goal_days, (unsigned)ms->days_in_month, is_kcal ? "calorie" : "time");
     ui_font_draw(c, 76, 383, bar_lbl, 14, UI_FONT_REGULAR, COL_DIM, 235, 328, false);
 
     // Selected day quick summary box
-    fill_round_rect(c, 76, 412, 328, 132, 10, (Rgb){16, 19, 23}, 255);
-    stroke_round_rect(c, 76, 412, 328, 132, 10, 1, COL_SKY, 90);
+    fill_grad_round_rect_v(c, 76, 412, 328, 132, 11.0f, (Rgb){18, 23, 31}, (Rgb){13, 16, 22}, 255);
+    stroke_round_rect(c, 76, 412, 328, 132, 11.0f, 1, COL_SKY, 100);
+    fill_round_rect(c, 82, 422, 4, 24, 2.0f, COL_SKY, 220);
     char dstr[40];
     format_date_long(selected, dstr, sizeof(dstr));
-    ui_font_draw(c, 92, 424, dstr, 17, UI_FONT_BOLD, COL_WHITE, 255, 224, false);
+    ui_font_draw(c, 94, 424, dstr, 17, UI_FONT_BOLD, COL_WHITE, 255, 224, false);
     if (activity_date_compare(selected, today) == 0) {
-        fill_round_rect(c, 326, 422, 64, 22, 11, COL_SKY, 48);
+        fill_round_rect(c, 326, 422, 64, 22, 11.0f, COL_SKY, 48);
+        stroke_round_rect(c, 326, 422, 64, 22, 11.0f, 1, COL_SKY, 125);
         ui_font_draw_centered(c, 358, 427, "TODAY", 12, UI_FONT_BOLD, COL_SKY, 255, false);
     }
     if (sel_rec->total_sec > 0u || sel_rec->total_kcal_tenths > 0u) {
@@ -1683,62 +2586,77 @@ static unsigned collect_day_rows(const WorkoutState *w, const ActivityLog *log, 
     return n;
 }
 
-static void draw_day_detail_modal(Canvas *c, const UiViewModel *vm, ActivityDate today,
-                                  ActivityDate selected) {
+static void draw_day_detail_modal(Canvas *c, const UiViewModel *vm, const UiAnimator *anim,
+                                  ActivityDate today, ActivityDate selected) {
     const WorkoutState *w = vm->workout;
     const WorkoutSettings *s = &w->settings;
-    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, 192);
-    panel(c, DD_X, DD_Y, DD_W, DD_H, 18, COL_CARD_DARK);
-    stroke_round_rect(c, DD_X, DD_Y, DD_W, DD_H, 18, 1, COL_SKY, 110);
+    float mt = anim ? clampf(anim->modal_anim.value, 0.0f, 1.0f) : 1.0f;
+    float lift = ease_curve(mt, EASE_OUT_BACK);
+    int dy = (int)((1.0f - lift) * 24.0f);
+
+    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, (uint8_t)(198.0f * mt + 0.5f));
+    panel(c, DD_X, DD_Y + dy, DD_W, DD_H, 18, COL_CARD_DARK);
+    stroke_round_rect(c, DD_X, DD_Y + dy, DD_W, DD_H, 18.0f, 1, COL_SKY, 125);
 
     char title[48];
     format_date_long(selected, title, sizeof(title));
-    ui_font_draw(c, DD_X + 32, DD_Y + 20, title, 26, UI_FONT_BOLD, COL_WHITE, 255, 560, false);
+    ui_font_draw(c, DD_X + 32, DD_Y + dy + 20, title, 26, UI_FONT_BOLD, COL_WHITE, 255, 560, false);
     bool is_future = vm->now_epoch_sec > 0ULL && activity_date_compare(selected, today) > 0;
     const char *badge = activity_date_compare(selected, today) == 0 ? "TODAY" :
                         (is_future ? "UPCOMING" : (activity_is_weekend(selected) ? "WEEKEND" : "DAY LOG"));
     Rgb bcol = activity_date_compare(selected, today) == 0 ? COL_SKY :
                (is_future ? COL_AMBER : COL_GREEN_LIGHT);
     int bw = ui_font_measure(badge, 14, UI_FONT_BOLD, false) + 28;
-    fill_round_rect(c, DD_X + DD_W - 32 - bw, DD_Y + 22, bw, 28, 14, bcol, 44);
-    ui_font_draw_centered(c, DD_X + DD_W - 32 - bw / 2, DD_Y + 29, badge, 14, UI_FONT_BOLD, bcol, 255, false);
+    fill_round_rect(c, DD_X + DD_W - 32 - bw, DD_Y + dy + 22, bw, 28, 14.0f, bcol, 44);
+    stroke_round_rect(c, DD_X + DD_W - 32 - bw, DD_Y + dy + 22, bw, 28, 14.0f, 1, bcol, 130);
+    ui_font_draw_centered(c, DD_X + DD_W - 32 - bw / 2, DD_Y + dy + 29, badge, 14, UI_FONT_BOLD, bcol, 255, false);
 
     ActivityDayRecord rec;
     activity_resolve_day(selected, &w->history, vm->activity,
                          s->daily_time_goal_min, s->daily_kcal_goal, &rec);
 
     // Combined Time & Calorie Goal Strip
-    group_box(c, DD_X + 32, DD_Y + 62, DD_W - 64, 76);
+    group_box(c, DD_X + 32, DD_Y + dy + 62, DD_W - 64, 76);
     char hm[24], kc[24], line[72];
     format_hm_short(rec.total_sec, hm, sizeof(hm));
     format_kcal_whole(rec.total_kcal_tenths, kc, sizeof(kc));
+    draw_ui_icon(c, ICON_CLOCK, (float)(DD_X + 60), (float)(DD_Y + dy + 85), 16.0f, COL_GREEN_HI, 240);
     snprintf(line, sizeof(line), "Time: %s / %um%s", hm, (unsigned)s->daily_time_goal_min,
              rec.time_goal_met ? "  (Met)" : "");
-    ui_font_draw(c, DD_X + 52, DD_Y + 76, line, 18, UI_FONT_BOLD,
-                 rec.time_goal_met ? COL_GREEN_LIGHT : COL_WHITE, 255, 350, true);
+    ui_font_draw(c, DD_X + 76, DD_Y + dy + 76, line, 17, UI_FONT_BOLD,
+                 rec.time_goal_met ? COL_GREEN_LIGHT : COL_WHITE, 255, 326, true);
     float tf = s->daily_time_goal_min ? clampf((float)rec.total_sec / ((float)s->daily_time_goal_min * 60.0f), 0.0f, 1.0f) : 0.0f;
-    fill_round_rect(c, DD_X + 52, DD_Y + 110, 344, 10, 5.0f, COL_INSET, 255);
-    if (tf > 0.0f) fill_round_rect(c, DD_X + 52, DD_Y + 110, (int)(344.0f * tf + 0.5f), 10, 5.0f, COL_GREEN_HI, 255);
+    fill_round_rect(c, DD_X + 52, DD_Y + dy + 110, 344, 10, 5.0f, COL_INSET, 255);
+    if (tf > 0.0f) {
+        int tw = (int)(344.0f * tf + 0.5f);
+        fill_grad_round_rect_v(c, DD_X + 52, DD_Y + dy + 110, tw, 10, 5.0f,
+                               lighten_color(COL_GREEN_HI, 0.16f), darken_color(COL_GREEN_HI, 0.08f), 255);
+    }
 
+    draw_ui_icon(c, ICON_FLAME, (float)(DD_X + 444), (float)(DD_Y + dy + 85), 16.0f, COL_AMBER, 240);
     snprintf(line, sizeof(line), "Calories: %s / %u%s", kc, (unsigned)s->daily_kcal_goal,
              rec.kcal_goal_met ? "  (Met)" : "");
-    ui_font_draw(c, DD_X + 436, DD_Y + 76, line, 18, UI_FONT_BOLD,
-                 rec.kcal_goal_met ? COL_AMBER : COL_WHITE, 255, 360, true);
+    ui_font_draw(c, DD_X + 460, DD_Y + dy + 76, line, 17, UI_FONT_BOLD,
+                 rec.kcal_goal_met ? COL_AMBER : COL_WHITE, 255, 336, true);
     float kf = s->daily_kcal_goal ? clampf((float)rec.total_kcal_tenths / ((float)s->daily_kcal_goal * 10.0f), 0.0f, 1.0f) : 0.0f;
-    fill_round_rect(c, DD_X + 436, DD_Y + 110, 344, 10, 5.0f, COL_INSET, 255);
-    if (kf > 0.0f) fill_round_rect(c, DD_X + 436, DD_Y + 110, (int)(344.0f * kf + 0.5f), 10, 5.0f, COL_AMBER, 255);
+    fill_round_rect(c, DD_X + 436, DD_Y + dy + 110, 344, 10, 5.0f, COL_INSET, 255);
+    if (kf > 0.0f) {
+        int kw = (int)(344.0f * kf + 0.5f);
+        fill_grad_round_rect_v(c, DD_X + 436, DD_Y + dy + 110, kw, 10, 5.0f,
+                               lighten_color(COL_AMBER, 0.16f), darken_color(COL_AMBER, 0.08f), 255);
+    }
 
     // Entries list
     DayRowItem rows_data[64];
     unsigned count = collect_day_rows(w, vm->activity, selected, rows_data, 64);
     snprintf(line, sizeof(line), "Logged Entries (%u)", count);
-    ui_font_draw(c, DD_X + 32, DD_Y + 150, line, 16, UI_FONT_BOLD, COL_BLUE_LIGHT, 255, 400, false);
+    ui_font_draw(c, DD_X + 32, DD_Y + dy + 150, line, 16, UI_FONT_BOLD, COL_BLUE_LIGHT, 255, 400, false);
 
     if (count == 0u) {
-        group_box(c, DD_X + 32, DD_LIST_Y0, DD_W - 64, 248);
-        ui_font_draw_centered(c, DD_X + DD_W / 2, DD_LIST_Y0 + 90,
+        group_box(c, DD_X + 32, DD_LIST_Y0 + dy, DD_W - 64, 248);
+        ui_font_draw_centered(c, DD_X + DD_W / 2, DD_LIST_Y0 + dy + 90,
                               "No rides or calorie logs for this day", 20, UI_FONT_SEMIBOLD, COL_MUTED, 255, false);
-        ui_font_draw_centered(c, DD_X + DD_W / 2, DD_LIST_Y0 + 128,
+        ui_font_draw_centered(c, DD_X + DD_W / 2, DD_LIST_Y0 + dy + 128,
                               is_future ? "Entries can only be logged for today or past dates."
                                         : "Use + Log Entry or Quick Log below to record activity.",
                               16, UI_FONT_REGULAR, COL_DIM, 235, false);
@@ -1746,10 +2664,11 @@ static void draw_day_detail_modal(Canvas *c, const UiViewModel *vm, ActivityDate
         unsigned first = first_visible(vm->day_detail_scroll, count, UI_DAY_DETAIL_ROWS);
         for (unsigned i = 0; i < UI_DAY_DETAIL_ROWS && first + i < count; ++i) {
             const DayRowItem *r = &rows_data[first + i];
-            int ry = DD_LIST_Y0 + (int)i * DD_ROW_DY;
+            int ry = DD_LIST_Y0 + dy + (int)i * DD_ROW_DY;
             group_box(c, DD_X + 32, ry, DD_W - 64, DD_ROW_H);
             Rgb pcol = r->is_manual ? COL_SKY : COL_GREEN_HI;
-            fill_round_rect(c, DD_X + 46, ry + 15, 58, 26, 13, pcol, 44);
+            fill_round_rect(c, DD_X + 46, ry + 15, 58, 26, 13.0f, pcol, 42);
+            stroke_round_rect(c, DD_X + 46, ry + 15, 58, 26, 13.0f, 1, pcol, 115);
             ui_font_draw_centered(c, DD_X + 75, ry + 21, r->is_manual ? "LOG" : "RIDE", 13,
                                   UI_FONT_BOLD, pcol, 255, false);
             ui_font_draw(c, DD_X + 118, ry + 8, r->title, 18, UI_FONT_SEMIBOLD, COL_WHITE, 255, 360, false);
@@ -1760,11 +2679,11 @@ static void draw_day_detail_modal(Canvas *c, const UiViewModel *vm, ActivityDate
             ui_font_draw(c, rx_right - tw1, ry + 8, r->right_top, 18, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, 0, true);
             ui_font_draw(c, rx_right - tw2, ry + 32, r->right_sub, 14, UI_FONT_SEMIBOLD, COL_AMBER, 255, 0, true);
             if (r->is_manual) {
-                action(c, DD_EDIT_X, ry + 8, DD_EDIT_W, 40, "Edit", COL_BTN, 16);
-                action(c, DD_DEL_X, ry + 8, DD_DEL_W, 40, "Del", (Rgb){106, 25, 28}, 16);
+                action(c, DD_EDIT_X, ry + 8, DD_EDIT_W, 40, "Edit", COL_BTN, 15);
+                action(c, DD_DEL_X, ry + 8, DD_DEL_W, 40, "Del", (Rgb){112, 28, 32}, 15);
             }
         }
-        scroll_thumb(c, DD_X + DD_W - 22, DD_LIST_Y0, UI_DAY_DETAIL_ROWS * DD_ROW_DY - 8,
+        scroll_thumb(c, DD_X + DD_W - 22, DD_LIST_Y0 + dy, UI_DAY_DETAIL_ROWS * DD_ROW_DY - 8,
                      count, UI_DAY_DETAIL_ROWS, (float)first);
     }
 
@@ -1772,38 +2691,43 @@ static void draw_day_detail_modal(Canvas *c, const UiViewModel *vm, ActivityDate
     char quick_lbl[48];
     snprintf(quick_lbl, sizeof(quick_lbl), "Quick Log %um / %u kcal",
              (unsigned)s->daily_time_goal_min, (unsigned)s->daily_kcal_goal);
-    action(c, DD_ADD_X, DD_BTN_Y, DD_ADD_W, DD_BTN_H, "+ Log Entry",
-           is_future ? COL_INSET : COL_GREEN, 18);
-    action(c, DD_QUICK_X, DD_BTN_Y, DD_QUICK_W, DD_BTN_H, quick_lbl,
-           is_future ? COL_INSET : (Rgb){27, 73, 101}, 17);
-    action(c, DD_CLOSE_X, DD_BTN_Y, DD_CLOSE_W, DD_BTN_H, "Close", COL_BTN, 18);
+    action_icon(c, DD_ADD_X, DD_BTN_Y + dy, DD_ADD_W, DD_BTN_H, ICON_PLUS, "Log Entry",
+                is_future ? COL_INSET : COL_GREEN, 18);
+    action_icon(c, DD_QUICK_X, DD_BTN_Y + dy, DD_QUICK_W, DD_BTN_H, ICON_SPARK, quick_lbl,
+                is_future ? COL_INSET : (Rgb){25, 82, 116}, 16);
+    action(c, DD_CLOSE_X, DD_BTN_Y + dy, DD_CLOSE_W, DD_BTN_H, "Close", COL_BTN, 18);
 }
 
 static void draw_modal_stepper(Canvas *c, int x, int y, int w, int h, int minus_x, int btn_w,
                                int val_x, int val_w, int plus_x, const char *label,
                                const char *value, bool focused) {
-    ui_font_draw(c, x + 8, y + (h - 19) / 2, label, 19, UI_FONT_SEMIBOLD,
+    if (focused) fill_round_rect(c, x, y, w, h, 8.0f, COL_GREEN_HI, 22);
+    ui_font_draw(c, x + 10, y + (h - 19) / 2, label, 19, UI_FONT_SEMIBOLD,
                  focused ? COL_GREEN_LIGHT : COL_WHITE, 255, minus_x - x - 16, false);
     int box_w = plus_x + btn_w - minus_x;
-    fill_round_rect(c, minus_x, y, box_w, h, 7, COL_INSET, 255);
-    stroke_round_rect(c, minus_x, y, box_w, h, 7, 1, COL_BORDER, 255);
-    fill_rect(c, minus_x + btn_w, y + 7, 1, h - 14, COL_BORDER, 255);
-    fill_rect(c, plus_x, y + 7, 1, h - 14, COL_BORDER, 255);
+    fill_grad_round_rect_v(c, minus_x, y, box_w, h, 8.0f, (Rgb){34, 41, 52}, (Rgb){25, 30, 39}, 255);
+    stroke_round_rect(c, minus_x, y, box_w, h, 8.0f, 1, focused ? COL_GREEN_LIGHT : COL_BORDER, 255);
+    fill_round_rect(c, minus_x + 2, y + 2, btn_w - 4, h - 4, 6.0f, COL_WHITE, 16);
+    fill_round_rect(c, plus_x + 2, y + 2, btn_w - 4, h - 4, 6.0f, COL_WHITE, 16);
     ui_font_draw_centered(c, minus_x + btn_w / 2, y + (h - 24) / 2, "-", 24, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
     ui_font_draw_centered(c, plus_x + btn_w / 2, y + (h - 24) / 2, "+", 24, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
-    ui_font_draw_centered(c, val_x + val_w / 2, y + (h - 19) / 2, value, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, true);
+    ui_font_draw_centered(c, val_x + val_w / 2, y + (h - 19) / 2, value, 19, UI_FONT_BOLD, COL_WHITE, 255, true);
     if (focused) focus_ring(c, x, y, w, h, 1.0f);
 }
 
-static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm) {
+static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
     const WorkoutState *w = vm->workout;
     const WorkoutSettings *s = &w->settings;
-    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, 204);
-    panel(c, ME_X, ME_Y, ME_W, ME_H, 18, COL_CARD_DARK);
-    stroke_round_rect(c, ME_X, ME_Y, ME_W, ME_H, 18, 1, COL_GREEN_LIGHT, 110);
+    float mt = anim ? clampf(anim->modal_anim.value, 0.0f, 1.0f) : 1.0f;
+    float lift = ease_curve(mt, EASE_OUT_BACK);
+    int dy = (int)((1.0f - lift) * 24.0f);
+
+    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, (uint8_t)(206.0f * mt + 0.5f));
+    panel(c, ME_X, ME_Y + dy, ME_W, ME_H, 18, COL_CARD_DARK);
+    stroke_round_rect(c, ME_X, ME_Y + dy, ME_W, ME_H, 18.0f, 1, COL_GREEN_LIGHT, 125);
 
     const char *title = vm->edit_entry_id ? "Edit Calorie & Time Entry" : "Log Calorie & Time Entry";
-    ui_font_draw_centered(c, ME_X + ME_W / 2, ME_Y + 22, title, 25, UI_FONT_BOLD, COL_WHITE, 255, false);
+    draw_text_centered_shadow(c, ME_X + ME_W / 2, ME_Y + dy + 22, title, 25, UI_FONT_BOLD, COL_WHITE, 255, false, 100);
 
     char dval[40], dur_val[24], kc_val[24];
     ActivityDate d = activity_date_valid(vm->draft_date) ? vm->draft_date : activity_date_from_epoch(vm->now_epoch_sec);
@@ -1814,7 +2738,7 @@ static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm) {
     const char *labels[MANUAL_ROWS] = {"Date", "Activity Type", "Duration", "Calories"};
     const char *vals[MANUAL_ROWS] = {dval, activity_mode_label(vm->draft_mode), dur_val, kc_val};
     for (unsigned r = 0; r < MANUAL_ROWS; ++r) {
-        int ry = ME_ROW_Y0 + (int)r * ME_ROW_DY;
+        int ry = ME_ROW_Y0 + dy + (int)r * ME_ROW_DY;
         draw_modal_stepper(c, ME_ROW_X, ry, ME_ROW_W, ME_ROW_H, ME_MINUS_X, ME_BTN_W,
                            ME_VAL_X, ME_VAL_W, ME_PLUS_X, labels[r], vals[r], vm->modal_focus == r);
     }
@@ -1824,22 +2748,22 @@ static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm) {
     static const char *const DUR_LBL[3] = {"30m", "45m", "60m"};
     for (int i = 0; i < 3; ++i) {
         bool active = vm->draft_duration_min == DUR_PRE[i];
-        action(c, ME_ROW_X + i * 96, ME_PRE_Y, ME_DUR_W, ME_PRE_H, DUR_LBL[i],
+        action(c, ME_ROW_X + i * 96, ME_PRE_Y + dy, ME_DUR_W, ME_PRE_H, DUR_LBL[i],
                active ? COL_GREEN : COL_BTN, 16);
     }
     static const uint16_t KCAL_PRE[3] = {150, 300, 450};
     static const char *const KCAL_LBL[3] = {"150 kcal", "300 kcal", "450 kcal"};
     for (int i = 0; i < 3; ++i) {
         bool active = vm->draft_kcal == KCAL_PRE[i];
-        action(c, 602 + i * 126, ME_PRE_Y, ME_KCAL_W, ME_PRE_H, KCAL_LBL[i],
-               active ? (Rgb){168, 96, 12} : COL_BTN, 16);
+        action(c, 602 + i * 126, ME_PRE_Y + dy, ME_KCAL_W, ME_PRE_H, KCAL_LBL[i],
+               active ? (Rgb){178, 100, 14} : COL_BTN, 16);
     }
 
     // Live day preview or inline error
     if (vm->modal_error[0]) {
-        fill_round_rect(c, ME_ROW_X, 442, ME_ROW_W, 84, 10, (Rgb){72, 22, 24}, 255);
-        stroke_round_rect(c, ME_ROW_X, 442, ME_ROW_W, 84, 10, 1, COL_RED, 210);
-        ui_font_draw_centered(c, ME_X + ME_W / 2, 474, vm->modal_error, 18, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+        fill_grad_round_rect_v(c, ME_ROW_X, 442 + dy, ME_ROW_W, 84, 10.0f, (Rgb){86, 26, 28}, (Rgb){58, 18, 20}, 255);
+        stroke_round_rect(c, ME_ROW_X, 442 + dy, ME_ROW_W, 84, 10.0f, 1, COL_RED, 220);
+        ui_font_draw_centered(c, ME_X + ME_W / 2, 474 + dy, vm->modal_error, 18, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
     } else {
         ActivityDayRecord existing;
         activity_resolve_day(d, &w->history, vm->activity,
@@ -1861,35 +2785,39 @@ static void draw_manual_entry_modal(Canvas *c, const UiViewModel *vm) {
                  (unsigned)vm->draft_duration_min, (unsigned)vm->draft_kcal, activity_mode_label(vm->draft_mode));
         snprintf(l2, sizeof(l2), "Day total after save: %s / %um  *  %s / %u kcal",
                  hm, (unsigned)s->daily_time_goal_min, kc, (unsigned)s->daily_kcal_goal);
-        fill_round_rect(c, ME_ROW_X, 442, ME_ROW_W, 84, 10, (Rgb){20, 36, 25}, 255);
-        stroke_round_rect(c, ME_ROW_X, 442, ME_ROW_W, 84, 10, 1, COL_GREEN_LIGHT, 90);
-        ui_font_draw_centered(c, ME_X + ME_W / 2, 458, l1, 18, UI_FONT_BOLD, COL_WHITE, 255, false);
-        ui_font_draw_centered(c, ME_X + ME_W / 2, 488, l2, 16, UI_FONT_REGULAR, (Rgb){226, 243, 228}, 255, false);
+        fill_grad_round_rect_v(c, ME_ROW_X, 442 + dy, ME_ROW_W, 84, 10.0f, (Rgb){22, 42, 30}, (Rgb){15, 29, 22}, 255);
+        stroke_round_rect(c, ME_ROW_X, 442 + dy, ME_ROW_W, 84, 10.0f, 1, COL_GREEN_LIGHT, 105);
+        ui_font_draw_centered(c, ME_X + ME_W / 2, 458 + dy, l1, 18, UI_FONT_BOLD, COL_WHITE, 255, false);
+        ui_font_draw_centered(c, ME_X + ME_W / 2, 488 + dy, l2, 16, UI_FONT_REGULAR, (Rgb){222, 242, 226}, 255, false);
     }
 
-    action(c, ME_CANCEL_X, ME_BTN_Y, ME_CANCEL_W, ME_BTN_H, "Cancel", COL_BTN, 19);
-    action(c, ME_SAVE_X, ME_BTN_Y, ME_SAVE_W, ME_BTN_H, "Save Entry", COL_GREEN, 19);
+    action(c, ME_CANCEL_X, ME_BTN_Y + dy, ME_CANCEL_W, ME_BTN_H, "Cancel", COL_BTN, 19);
+    action_icon(c, ME_SAVE_X, ME_BTN_Y + dy, ME_SAVE_W, ME_BTN_H, ICON_CHECK, "Save Entry", COL_GREEN, 19);
 }
 
-static void draw_goals_modal(Canvas *c, const UiViewModel *vm) {
-    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, 204);
-    panel(c, GL_X, GL_Y, GL_W, GL_H, 18, COL_CARD_DARK);
-    stroke_round_rect(c, GL_X, GL_Y, GL_W, GL_H, 18, 1, COL_AMBER, 120);
-    ui_font_draw_centered(c, GL_X + GL_W / 2, GL_Y + 24, "Daily Activity Goals", 25, UI_FONT_BOLD, COL_WHITE, 255, false);
-    ui_font_draw_centered(c, GL_X + GL_W / 2, GL_Y + 60,
+static void draw_goals_modal(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
+    float mt = anim ? clampf(anim->modal_anim.value, 0.0f, 1.0f) : 1.0f;
+    float lift = ease_curve(mt, EASE_OUT_BACK);
+    int dy = (int)((1.0f - lift) * 24.0f);
+
+    fill_rect(c, 0, 0, c->w, c->h - 60, COL_BLACK, (uint8_t)(206.0f * mt + 0.5f));
+    panel(c, GL_X, GL_Y + dy, GL_W, GL_H, 18, COL_CARD_DARK);
+    stroke_round_rect(c, GL_X, GL_Y + dy, GL_W, GL_H, 18.0f, 1, COL_AMBER, 135);
+    draw_text_centered_shadow(c, GL_X + GL_W / 2, GL_Y + dy + 24, "Daily Activity Goals", 25, UI_FONT_BOLD, COL_WHITE, 255, false, 100);
+    ui_font_draw_centered(c, GL_X + GL_W / 2, GL_Y + dy + 60,
                           "Sets 100% target for heatmap intensity & daily progress bars",
                           16, UI_FONT_REGULAR, COL_MUTED, 255, false);
 
     char tval[24], kval[24];
     snprintf(tval, sizeof(tval), "%u min", (unsigned)vm->draft_time_goal_min);
     snprintf(kval, sizeof(kval), "%u kcal", (unsigned)vm->draft_kcal_goal);
-    draw_modal_stepper(c, GL_ROW_X, GL_ROW_Y0, GL_ROW_W, GL_ROW_H, GL_MINUS_X, GL_BTN_W,
+    draw_modal_stepper(c, GL_ROW_X, GL_ROW_Y0 + dy, GL_ROW_W, GL_ROW_H, GL_MINUS_X, GL_BTN_W,
                        GL_VAL_X, GL_VAL_W, GL_PLUS_X, "Daily Time Goal", tval, vm->modal_focus == GOALS_ROW_TIME);
-    draw_modal_stepper(c, GL_ROW_X, GL_ROW_Y0 + GL_ROW_DY, GL_ROW_W, GL_ROW_H, GL_MINUS_X, GL_BTN_W,
+    draw_modal_stepper(c, GL_ROW_X, GL_ROW_Y0 + dy + GL_ROW_DY, GL_ROW_W, GL_ROW_H, GL_MINUS_X, GL_BTN_W,
                        GL_VAL_X, GL_VAL_W, GL_PLUS_X, "Daily Calorie Goal", kval, vm->modal_focus == GOALS_ROW_KCAL);
 
-    action(c, GL_CANCEL_X, GL_BTN_Y, GL_CANCEL_W, GL_BTN_H, "Cancel", COL_BTN, 19);
-    action(c, GL_SAVE_X, GL_BTN_Y, GL_SAVE_W, GL_BTN_H, "Save Goals", COL_GREEN, 19);
+    action(c, GL_CANCEL_X, GL_BTN_Y + dy, GL_CANCEL_W, GL_BTN_H, "Cancel", COL_BTN, 19);
+    action_icon(c, GL_SAVE_X, GL_BTN_Y + dy, GL_SAVE_W, GL_BTN_H, ICON_CHECK, "Save Goals", COL_GREEN, 19);
 }
 
 static void draw_history_screen(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
@@ -1903,16 +2831,22 @@ static void draw_history_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
     panel(c, SUB_X, SUB_Y - 8, SUB_W, SUB_H + 8, 16, COL_CARD_DARK);
     ui_font_draw(c, 60, 77, "Activity & Rides", 24, UI_FONT_BOLD, COL_WHITE, 255, 320, false);
 
-    // 3-way view tabs: Rides | Month | GitHub
-    fill_round_rect(c, HTAB_BG_X, HTAB_BG_Y, HTAB_BG_W, HTAB_BG_H, 10, (Rgb){26, 28, 32}, 255);
-    stroke_round_rect(c, HTAB_BG_X, HTAB_BG_Y, HTAB_BG_W, HTAB_BG_H, 10, 1, COL_WHITE, 28);
+    // Smooth 3-way sliding tab switcher: Rides | Month | GitHub
+    fill_round_rect(c, HTAB_BG_X, HTAB_BG_Y, HTAB_BG_W, HTAB_BG_H, 10.0f, (Rgb){14, 17, 23}, 255);
+    stroke_round_rect(c, HTAB_BG_X, HTAB_BG_Y, HTAB_BG_W, HTAB_BG_H, 10.0f, 1, COL_WHITE, 28);
+    float hpos = clampf(anim->hist_tab.value, 0.0f, 2.0f);
+    float pill_fx = hpos <= 1.0f
+        ? ((float)HTAB_LIST_X + hpos * (float)(HTAB_MONTH_X - HTAB_LIST_X))
+        : ((float)HTAB_MONTH_X + (hpos - 1.0f) * (float)(HTAB_GH_X - HTAB_MONTH_X));
+    fill_grad_round_rect_v(c, (int)(pill_fx + 0.5f), HTAB_Y, HTAB_W, HTAB_H, 7.0f,
+                           lighten_color(COL_GREEN, 0.14f), darken_color(COL_GREEN, 0.12f), 255);
     const int tab_x[3] = {HTAB_LIST_X, HTAB_MONTH_X, HTAB_GH_X};
     const char *tab_lbl[3] = {"Rides", "Month", "GitHub"};
     for (int i = 0; i < 3; ++i) {
-        bool active = ((int)vm->history_view == i);
-        if (active) fill_round_rect(c, tab_x[i], HTAB_Y, HTAB_W, HTAB_H, 7, COL_GREEN, 255);
-        ui_font_draw_centered(c, tab_x[i] + HTAB_W / 2, HTAB_Y + 8, tab_lbl[i], 16,
-                              UI_FONT_SEMIBOLD, active ? COL_WHITE : COL_MUTED, 255, false);
+        float dist = absf(hpos - (float)i);
+        float act = clampf(1.0f - dist, 0.0f, 1.0f);
+        ui_font_draw_centered(c, tab_x[i] + HTAB_W / 2, HTAB_Y + 9, tab_lbl[i], 15,
+                              UI_FONT_BOLD, mix_color(COL_MUTED, COL_WHITE, act), 255, false);
     }
 
     char label[144];
@@ -1939,23 +2873,25 @@ static void draw_history_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
             unsigned first = (unsigned)offset;
             for (unsigned i = first; i < w->history.count && i <= first + SUB_VISIBLE && rows.fb; ++i) {
                 const RideHistoryItem *it = &w->history.items[i];
-                int ry = (int)(i * SUB_ROW_DY) - (int)(offset * SUB_ROW_DY + 0.5f);
+                int ry = (int)(i * SUB_ROW_DY) - (int)(offset * (float)SUB_ROW_DY + 0.5f);
                 if (ry >= rows.h) break;
                 group_box(&rows, 60, ry, SUB_W - 48, SUB_ROW_H);
+                Rgb mcol = it->mode == WORKOUT_MODE_INTERVALS ? COL_RED : COL_GREEN_HI;
+                fill_round_rect(&rows, 67, ry + 11, 4, SUB_ROW_H - 22, 2.0f, mcol, 235);
                 snprintf(label, sizeof(label), "%s%s", it->mode == WORKOUT_MODE_INTERVALS ? "Intervals" : "Zone 2 Steady",
                          it->completed_naturally ? "" : " (Ended Early)");
-                ui_font_draw(&rows, 82, ry + 9, label, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, 320, false);
+                ui_font_draw(&rows, 84, ry + 9, label, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, 320, false);
                 char date[32];
                 format_epoch_short(it->timestamp_sec, date, sizeof(date));
                 if (it->quests_completed)
                     snprintf(label, sizeof(label), "%s * %u %s", date, (unsigned)it->quests_completed,
                              it->quests_completed == 1 ? "side-quest" : "side-quests");
                 else snprintf(label, sizeof(label), "%s", date);
-                ui_font_draw(&rows, 82, ry + 35, label, 16, UI_FONT_REGULAR, COL_MUTED, 255, 330, false);
+                ui_font_draw(&rows, 84, ry + 35, label, 15, UI_FONT_REGULAR, COL_MUTED, 255, 330, false);
                 if (it->pulse.readings) {
                     char summary[140];
                     format_pulse_summary(&it->pulse, summary, sizeof(summary));
-                    ui_font_draw(&rows, 425, ry + 22, summary, 16, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 625, false);
+                    ui_font_draw(&rows, 425, ry + 22, summary, 15, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 625, false);
                 }
                 char duration[24];
                 workout_format_duration(it->active_sec, false, duration, sizeof(duration));
@@ -1965,11 +2901,11 @@ static void draw_history_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
             scroll_thumb(c, 1228, SUB_LIST_Y0, rows.h, w->history.count, SUB_VISIBLE, offset);
             action(c, SUB_CLEAR_X, SUB_BTN_Y, SUB_CLEAR_W, SUB_BTN_H,
                    w->clear_history_pending ? "Press Again to Clear" : "Clear History",
-                   w->clear_history_pending ? COL_DANGER : (Rgb){106, 25, 28}, 19);
+                   w->clear_history_pending ? COL_DANGER : (Rgb){112, 28, 32}, 19);
         }
-        action(c, HIST_LOG_X, SUB_BTN_Y, HIST_LOG_W, SUB_BTN_H, "+ Log Entry", (Rgb){27, 73, 101}, 19);
-        action(c, HIST_GOALS_X, SUB_BTN_Y, HIST_GOALS_W, SUB_BTN_H, "Goals", COL_BTN, 19);
-        action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_GREEN, 19);
+        action_icon(c, HIST_LOG_X, SUB_BTN_Y, HIST_LOG_W, SUB_BTN_H, ICON_PLUS, "Log Entry", (Rgb){25, 82, 116}, 18);
+        action(c, HIST_GOALS_X, SUB_BTN_Y, HIST_GOALS_W, SUB_BTN_H, "Goals", COL_BTN, 18);
+        action_icon(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, ICON_CHEVRON_LEFT, "Back", COL_GREEN, 18);
     } else {
         snprintf(label, sizeof(label), "Daily calorie & time tracker  *  Combines recorded rides + manual logs");
         ui_font_draw(c, 60, 108, label, 15, UI_FONT_REGULAR, COL_BLUE_LIGHT, 255, 790, false);
@@ -1985,23 +2921,24 @@ static void draw_history_screen(Canvas *c, const UiViewModel *vm, const UiAnimat
         activity_resolve_day(selected, &w->history, vm->activity,
                              w->settings.daily_time_goal_min, w->settings.daily_kcal_goal, &sel_rec);
 
-        draw_activity_left_card(c, vm, year, month, today, selected, &ms, &sel_rec);
-        draw_activity_grid(c, &HIST_GRID_LAYOUT, vm, anim->grid_morph.value, year, month, today, selected, grid, grid_start);
+        draw_activity_left_card(c, vm, anim, year, month, today, selected, &ms, &sel_rec);
+        draw_activity_grid(c, &HIST_GRID_LAYOUT, vm, anim, year, month, today, selected, grid, grid_start);
 
-        action(c, ACT_BTN_LOG_X, SUB_BTN_Y, ACT_BTN_LOG_W, SUB_BTN_H, "+ Log Entry", (Rgb){27, 73, 101}, 18);
-        action(c, ACT_BTN_DAY_X, SUB_BTN_Y, ACT_BTN_DAY_W, SUB_BTN_H, "Day Details", COL_BTN, 18);
-        action(c, ACT_BTN_GOALS_X, SUB_BTN_Y, ACT_BTN_GOALS_W, SUB_BTN_H, "Goals", COL_BTN, 18);
-        action(c, ACT_BTN_TOGGLE_X, SUB_BTN_Y, ACT_BTN_TOGGLE_W, SUB_BTN_H,
-               vm->history_view == HIST_VIEW_GITHUB ? "Month View" : "GitHub Grid", COL_BTN, 18);
-        action(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, "Back", COL_GREEN, 19);
+        action_icon(c, ACT_BTN_LOG_X, SUB_BTN_Y, ACT_BTN_LOG_W, SUB_BTN_H, ICON_PLUS, "Log Entry", (Rgb){25, 82, 116}, 17);
+        action_icon(c, ACT_BTN_DAY_X, SUB_BTN_Y, ACT_BTN_DAY_W, SUB_BTN_H, ICON_CALENDAR, "Day Details", COL_BTN, 17);
+        action(c, ACT_BTN_GOALS_X, SUB_BTN_Y, ACT_BTN_GOALS_W, SUB_BTN_H, "Goals", COL_BTN, 17);
+        action_icon(c, ACT_BTN_TOGGLE_X, SUB_BTN_Y, ACT_BTN_TOGGLE_W, SUB_BTN_H,
+                    vm->history_view == HIST_VIEW_GITHUB ? ICON_CALENDAR : ICON_GRID,
+                    vm->history_view == HIST_VIEW_GITHUB ? "Month View" : "GitHub Grid", COL_BTN, 17);
+        action_icon(c, SUB_BACK_X, SUB_BTN_Y, SUB_BACK_W, SUB_BTN_H, ICON_CHEVRON_LEFT, "Back", COL_GREEN, 18);
     }
 
     if (vm->hist_modal == HIST_MODAL_DAY_DETAIL) {
-        draw_day_detail_modal(c, vm, today, selected);
+        draw_day_detail_modal(c, vm, anim, today, selected);
     } else if (vm->hist_modal == HIST_MODAL_MANUAL_ENTRY) {
-        draw_manual_entry_modal(c, vm);
+        draw_manual_entry_modal(c, vm, anim);
     } else if (vm->hist_modal == HIST_MODAL_GOALS) {
-        draw_goals_modal(c, vm);
+        draw_goals_modal(c, vm, anim);
     }
 }
 
@@ -2017,46 +2954,63 @@ static Rgb segment_color(PhaseType type) {
 }
 
 static void draw_progress_track(Canvas *c, const WorkoutState *w, float progress) {
-    enum { H = 10 };
-    fill_rect(c, 0, 0, c->w, H, COL_BLACK, 115);
+    enum { H = 12 };
+    fill_rect(c, 0, 0, c->w, H, COL_BLACK, 130);
     if (!w->phase_count || !w->total_planned_ms) return;
     int gap = w->phase_count > 28 ? 0 : 2;
     int usable = c->w - gap * (w->phase_count - 1);
     if (usable <= 0) return;
     uint64_t elapsed = 0;
     int start = 0;
+    float tip_x = -1.0f;
+    Rgb tip_col = COL_GREEN_HI;
     for (unsigned i = 0; i < w->phase_count; ++i) {
         elapsed += w->phases[i].duration_ms;
         int end = (int)(elapsed * (unsigned)usable / w->total_planned_ms) + gap * (int)i;
-        float edge = clampf(progress * usable + gap * i, (float)start, (float)end);
-        fill_rect(c, start, 0, end - start, H, COL_WHITE, 36);
-        if (edge > start) {
+        float edge = clampf(progress * (float)usable + (float)(gap * (int)i), (float)start, (float)end);
+        fill_rect(c, start, 0, end - start, H, COL_WHITE, 32);
+        if (edge > (float)start) {
             Rgb col = segment_color(w->phases[i].type);
-            for (int y = 0; y < H; ++y) span_aa(c, y, (float)start, edge, col, 255);
+            Rgb hi = lighten_color(col, 0.24f);
+            for (int y = 0; y < H; ++y) {
+                Rgb rc = y < 4 ? mix_color(hi, col, (float)y / 4.0f) : col;
+                span_aa(c, y, (float)start, edge, rc, 255);
+            }
+            tip_x = edge;
+            tip_col = col;
         }
         start = end + gap;
+    }
+    if (tip_x > 2.0f && tip_x < (float)(c->w - 2)) {
+        fill_circle_aa(c, tip_x, 6.0f, 8.0f, tip_col, 95);
+        fill_circle_aa(c, tip_x, 6.0f, 4.5f, COL_WHITE, 240);
     }
 }
 
 typedef struct {
     UiHit hit;
+    UiIconKind icon;
     const char *label;
     int x, width;
 } RideControl;
 
-// The HTML hides the quest action outside main phases. Center the
-// remaining buttons and return the same rectangles for drawing and taps.
 static unsigned ride_controls(const WorkoutState *w, RideControl controls[5]) {
     unsigned n = 0;
-    controls[n++] = (RideControl){UI_HIT_TRACKER_PAUSE, w->is_paused ? "Resume" : "Pause", 0, 0};
+    controls[n++] = (RideControl){UI_HIT_TRACKER_PAUSE, w->is_paused ? ICON_PLAY : ICON_PAUSE,
+                                  w->is_paused ? "Resume" : "Pause", 0, 0};
     const char *skip_label = w->skip_confirm_pending
         ? (w->phase_index + 1 >= w->phase_count ? "Confirm Finish" : "Confirm Skip")
         : (w->phase_index + 1 >= w->phase_count ? "Finish Phase" : "Skip Phase");
-    controls[n++] = (RideControl){UI_HIT_TRACKER_SKIP, skip_label, 0, 0};
+    controls[n++] = (RideControl){UI_HIT_TRACKER_SKIP, ICON_SKIP, skip_label, 0, 0};
     if (workout_can_manual_trigger_event(w))
-        controls[n++] = (RideControl){UI_HIT_TRACKER_EVENT, "Side-Quest Now", 0, 0};
-    controls[n++] = (RideControl){UI_HIT_TRACKER_MUTE, w->settings.sound_enabled ? "Sound On" : "Sound Off", 0, 0};
-    controls[n++] = (RideControl){UI_HIT_TRACKER_END, w->end_confirm_pending ? "Confirm End" : "End Ride", 0, 0};
+        controls[n++] = (RideControl){UI_HIT_TRACKER_EVENT, ICON_SPARK, "Side-Quest", 0, 0};
+    UiIconKind spk = !w->settings.sound_enabled ? ICON_SPEAKER_OFF :
+                     (w->settings.sound_volume == SOUND_VOL_LOW ? ICON_SPEAKER_LOW :
+                      (w->settings.sound_volume == SOUND_VOL_MED ? ICON_SPEAKER_MED : ICON_SPEAKER_HIGH));
+    controls[n++] = (RideControl){UI_HIT_TRACKER_MUTE, spk,
+                                  w->settings.sound_enabled ? "Sound On" : "Sound Off", 0, 0};
+    controls[n++] = (RideControl){UI_HIT_TRACKER_END, ICON_STOP,
+                                  w->end_confirm_pending ? "Confirm End" : "End Ride", 0, 0};
     int width = n == 4 ? 250 : 216;
     int left = (UI_WIDTH - ((width + 16) * (int)n - 16)) / 2;
     for (unsigned i = 0; i < n; ++i) {
@@ -2075,6 +3029,10 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *
     uint8_t text_a = (uint8_t)((1.0f - pulse_vis) * 255.0f + 0.5f);
     uint8_t wave_a = (uint8_t)(pulse_vis * 255.0f + 0.5f);
 
+    // Frosted left BPM / Live Waveform telemetry card
+    fill_round_rect(c, 36, 62, 368, 114, 14.0f, COL_BLACK, 82);
+    stroke_round_rect(c, 36, 62, 368, 114, 14.0f, 1, COL_WHITE, 42);
+
     char bpm[40] = "-- BPM", kcal[48] = "-- kcal", detail[72] = "Waiting for a reading";
     if (fresh) snprintf(bpm, sizeof(bpm), "%u BPM", (unsigned)p->bpm);
     else if (p->readings) snprintf(bpm, sizeof(bpm), "Stale reading");
@@ -2084,9 +3042,13 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *
                  (unsigned)ps.mean_bpm, (unsigned)ps.peak_bpm);
     }
     if (text_a > 2) {
-        ui_font_draw_centered(c, 220, 74, bpm, 32, UI_FONT_BOLD, COL_WHITE, text_a, true);
-        ui_font_draw_centered(c, 220, 116, detail, 17, UI_FONT_SEMIBOLD, COL_WHITE,
-                              scale_alpha(210, text_a), false);
+        float beat = fresh ? (0.5f + 0.5f * sin_rad_ui((float)(vm->now_ms % 900ULL) * (TWO_PI_UI / 900.0f))) : 0.0f;
+        int bw = ui_font_measure(bpm, 31, UI_FONT_BOLD, true);
+        draw_heart_icon(c, 220.0f - (float)bw * 0.5f - 10.0f, 90.0f, 15.0f + 2.2f * beat,
+                        fresh ? COL_RED : COL_MUTED, text_a);
+        draw_text_centered_shadow(c, 220 + 10, 74, bpm, 31, UI_FONT_BOLD, COL_WHITE, text_a, true, 90);
+        ui_font_draw_centered(c, 220, 113, detail, 16, UI_FONT_SEMIBOLD, COL_WHITE,
+                              scale_alpha(205, text_a), false);
         HeartZoneRange z2;
         if (heart_zone2_range(&w->settings.profile, &z2)) {
             char ztext[44];
@@ -2102,14 +3064,15 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *
                 snprintf(ztext, sizeof(ztext), "Zone 2: %u-%u BPM",
                          (unsigned)z2.low_bpm, (unsigned)z2.high_bpm);
             }
-            int zw = ui_font_measure(ztext, 15, UI_FONT_SEMIBOLD, false) + 22;
-            fill_round_rect(c, 220 - zw / 2, 141, zw, 26, 13, COL_BLACK, scale_alpha(90, text_a));
-            ui_font_draw_centered(c, 220, 147, ztext, 15, UI_FONT_SEMIBOLD, zcol, text_a, false);
+            int zw = ui_font_measure(ztext, 14, UI_FONT_BOLD, false) + 22;
+            fill_round_rect(c, 220 - zw / 2, 139, zw, 26, 13.0f, zcol, scale_alpha(38, text_a));
+            stroke_round_rect(c, 220 - zw / 2, 139, zw, 26, 13.0f, 1, zcol, scale_alpha(120, text_a));
+            ui_font_draw_centered(c, 220, 145, ztext, 14, UI_FONT_BOLD, zcol, text_a, false);
         }
     }
     if (wave_a > 2) {
         const HeartReading *hr = cam ? &cam->reading : NULL;
-        draw_pulse_wave(c, 44, 66, 352, 84, hr, cam, wave_a, wave_a);
+        draw_pulse_wave(c, 46, 68, 348, 80, hr, cam, wave_a, wave_a);
         const char *cap = "Place finger on IR window";
         Rgb cap_col = COL_SKY;
         if (cam && !cam->running && hr->status == HR_OK) {
@@ -2124,10 +3087,13 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *
             else if (hr->status == HR_STEADY) { cap = "Locking BPM..."; cap_col = COL_GREEN_LIGHT; }
             else { cap = "Reading heartbeat..."; cap_col = COL_TEAL; }
         }
-        ui_font_draw_centered(c, 220, 156, cap, 15, UI_FONT_SEMIBOLD, cap_col,
-                              scale_alpha(240, wave_a), false);
+        ui_font_draw_centered(c, 220, 154, cap, 14, UI_FONT_SEMIBOLD, cap_col,
+                              scale_alpha(245, wave_a), false);
     }
 
+    // Frosted right Calories telemetry card
+    fill_round_rect(c, 876, 62, 368, 114, 14.0f, COL_BLACK, 82);
+    stroke_round_rect(c, 876, 62, 368, 114, 14.0f, 1, COL_WHITE, 42);
     if (p->covered_ms) snprintf(kcal, sizeof(kcal), "%.1f kcal", p->kcal);
     const char *rate = "Estimate paused";
     if (!calories_ready(&w->settings.profile)) rate = "Complete profile for kcal";
@@ -2135,8 +3101,14 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *
         snprintf(detail, sizeof(detail), "Est. %.1f kcal/min", p->kcal_per_min);
         rate = detail;
     }
-    ui_font_draw_centered(c, 1060, 74, kcal, 32, UI_FONT_BOLD, COL_WHITE, 255, true);
-    ui_font_draw_centered(c, 1060, 116, rate, 17, UI_FONT_SEMIBOLD, COL_WHITE, 210, false);
+    int kw = ui_font_measure(kcal, 31, UI_FONT_BOLD, true);
+    draw_flame_icon(c, 1060.0f - (float)kw * 0.5f - 10.0f, 90.0f, 18.0f, COL_AMBER, 245);
+    draw_text_centered_shadow(c, 1060 + 10, 74, kcal, 31, UI_FONT_BOLD, COL_WHITE, 255, true, 90);
+    int rw = ui_font_measure(rate, 15, UI_FONT_SEMIBOLD, false) + 24;
+    fill_round_rect(c, 1060 - rw / 2, 122, rw, 28, 14.0f, COL_AMBER, 34);
+    stroke_round_rect(c, 1060 - rw / 2, 122, rw, 28, 14.0f, 1, COL_AMBER, 105);
+    ui_font_draw_centered(c, 1060, 129, rate, 15, UI_FONT_SEMIBOLD, lighten_color(COL_AMBER, 0.25f), 255, false);
+
     if (w->is_paused || !cam) return;
     bool reading = cam->running;
     char line[164];
@@ -2150,153 +3122,260 @@ static void draw_ride_pulse(Canvas *c, const UiViewModel *vm, const UiAnimator *
         snprintf(line, sizeof(line), "%s  *  Next check in %us  *  Check now (ZL)",
                  pulse_status(cam, &cam->reading), next);
     }
-    fill_round_rect(c, 60, HEART_BAR_Y, 1160, HEART_BAR_H, 14, reading ? COL_HEADER : COL_BLACK, reading ? 230 : 85);
-    ui_font_draw_centered(c, 640, HEART_BAR_Y + 17, line, 19, UI_FONT_SEMIBOLD, reading ? COL_SKY : COL_WHITE, 255, false);
+    fill_round_rect(c, 60, HEART_BAR_Y, 1160, HEART_BAR_H, 14.0f, reading ? COL_HEADER : COL_BLACK, reading ? 232 : 95);
+    stroke_round_rect(c, 60, HEART_BAR_Y, 1160, HEART_BAR_H, 14.0f, 1, reading ? COL_SKY : COL_WHITE, reading ? 140 : 40);
+    if (reading) {
+        // Live horizontal scanning shimmer across the bottom IR prompt bar.
+        float phase = (float)(vm->now_ms % 1600ULL) / 1600.0f;
+        int sx = 74 + (int)(phase * 940.0f);
+        fill_grad_rect_h(c, sx, HEART_BAR_Y + HEART_BAR_H - 4, 180, 3, COL_HEADER, COL_SKY, 210);
+    }
+    ui_font_draw_centered(c, 640, HEART_BAR_Y + 18, line, 18, UI_FONT_SEMIBOLD,
+                          reading ? COL_SKY : COL_WHITE, 255, false);
 }
 
 static void draw_tracker_screen(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
     const WorkoutState *w = vm->workout;
     const WorkoutPhase *phase = workout_current_phase(w);
+    Rgb ph_col = w->is_paused ? COL_AMBER : (phase ? segment_color(phase->type) : COL_GREEN_HI);
     draw_progress_track(c, w, anim->progress.value);
-    fill_round_rect(c, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H, 18, COL_BLACK, 85);
-    stroke_round_rect(c, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H, 18, 1, COL_WHITE, 48);
-    ui_font_draw_centered(c, TRK_SCROFF_X + TRK_SCROFF_W / 2, TRK_SCROFF_Y + 10,
-                          "Screen Off", 17, UI_FONT_SEMIBOLD, COL_WHITE, 235, false);
+
+    // Top-left utility pills: Screen Off + animated Undo Skip countdown pill
+    fill_round_rect(c, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H, 18.0f, COL_BLACK, 96);
+    stroke_round_rect(c, TRK_SCROFF_X, TRK_SCROFF_Y, TRK_SCROFF_W, TRK_SCROFF_H, 18.0f, 1, COL_WHITE, 55);
+    draw_moon_icon(c, (float)(TRK_SCROFF_X + 20), (float)(TRK_SCROFF_Y + 18), 7.5f, COL_BLUE_LIGHT, 240);
+    ui_font_draw(c, TRK_SCROFF_X + 34, TRK_SCROFF_Y + 10, "Screen Off", 16, UI_FONT_SEMIBOLD, COL_WHITE, 240, 0, false);
+
     if (w->can_undo_skip) {
-        fill_round_rect(c, TRK_UNDO_X, TRK_UNDO_Y, TRK_UNDO_W, TRK_UNDO_H, 18, COL_HEADER, 215);
-        stroke_round_rect(c, TRK_UNDO_X, TRK_UNDO_Y, TRK_UNDO_W, TRK_UNDO_H, 18, 1, COL_AMBER, 200);
-        ui_font_draw_centered(c, TRK_UNDO_X + TRK_UNDO_W / 2, TRK_UNDO_Y + 10,
-                              "Undo Skip (-)", 16, UI_FONT_SEMIBOLD, COL_AMBER, 255, false);
+        fill_round_rect(c, TRK_UNDO_X, TRK_UNDO_Y, TRK_UNDO_W, TRK_UNDO_H, 18.0f, COL_HEADER, 224);
+        stroke_round_rect(c, TRK_UNDO_X, TRK_UNDO_Y, TRK_UNDO_W, TRK_UNDO_H, 18.0f, 1, COL_AMBER, 210);
+        uint64_t left_ms = w->undo_skip_until_ms > vm->now_ms ? (w->undo_skip_until_ms - vm->now_ms) : 0ULL;
+        float ufrac = clampf((float)left_ms / (float)WORKOUT_UNDO_SKIP_MS, 0.0f, 1.0f);
+        int uw = (int)((float)(TRK_UNDO_W - 28) * ufrac + 0.5f);
+        if (uw > 0) fill_round_rect(c, TRK_UNDO_X + 14, TRK_UNDO_Y + TRK_UNDO_H - 5, uw, 3, 1.5f, COL_AMBER, 235);
+        ui_font_draw_centered(c, TRK_UNDO_X + TRK_UNDO_W / 2, TRK_UNDO_Y + 9,
+                              "Undo Skip (-)", 15, UI_FONT_BOLD, COL_AMBER, 255, false);
     }
     draw_battery(c, c->w - 32, 30, vm);
     if (w->settings.profile.enabled) draw_ride_pulse(c, vm, anim);
 
+    // Upper clock summary
     char text[160], rem_str[24];
-    ui_font_draw_centered(c, 640, 39, "TOTAL ACTIVE TIME", 19, UI_FONT_SEMIBOLD, COL_WHITE, 210, false);
+    ui_font_draw_centered(c, 640, 32, "TOTAL ACTIVE TIME", 16, UI_FONT_BOLD, COL_WHITE, 195, false);
     workout_format_duration(w->total_active_ms / 1000, true, text, sizeof(text));
-    ui_font_draw_centered(c, 640, 70, text, 60, UI_FONT_BOLD, COL_WHITE, 255, true);
+    draw_text_centered_shadow(c, 640, 56, text, 56, UI_FONT_BOLD, COL_WHITE, 255, true, 120);
     workout_format_duration((workout_remaining_ms(w) + 999ULL) / 1000ULL, false, rem_str, sizeof(rem_str));
     snprintf(text, sizeof(text), "Ride left  %s", rem_str);
-    ui_font_draw_centered(c, 640, 134, text, 17, UI_FONT_SEMIBOLD, COL_WHITE, 195, true);
+    int rl_w = ui_font_measure(text, 15, UI_FONT_SEMIBOLD, true) + 26;
+    fill_round_rect(c, 640 - rl_w / 2, 118, rl_w, 25, 12.5f, COL_BLACK, 72);
+    ui_font_draw_centered(c, 640, 123, text, 15, UI_FONT_SEMIBOLD, COL_WHITE, 225, true);
 
+    // Flanking symmetric tachometer progress arcs around the giant countdown
+    float phase_frac = 0.0f;
+    if (phase && phase->duration_ms > 0ULL) {
+        uint64_t rem = w->phase_remaining_ms < phase->duration_ms ? w->phase_remaining_ms : phase->duration_ms;
+        phase_frac = clampf((float)(phase->duration_ms - rem) / (float)phase->duration_ms, 0.0f, 1.0f);
+    }
+    bool urgent = !w->is_paused && w->phase_remaining_ms > 0ULL && w->phase_remaining_ms <= 5000ULL;
+    float urg_pulse = urgent ? (0.5f + 0.5f * sin_rad_ui((float)(vm->now_ms % 1000ULL) * (TWO_PI_UI / 1000.0f))) : 0.0f;
+    Rgb arc_col = urgent ? mix_color(ph_col, COL_AMBER, 0.45f + 0.45f * urg_pulse) : lighten_color(ph_col, 0.15f);
+    const float arc_span = 0.110f;
+    draw_arc_aa(c, 640.0f, 282.0f, 274.0f, 3.2f, 0.195f, arc_span, COL_WHITE, 34);
+    draw_arc_aa(c, 640.0f, 282.0f, 274.0f, 3.2f, 0.695f, arc_span, COL_WHITE, 34);
+    if (phase_frac > 0.005f) {
+        float sw = arc_span * phase_frac;
+        draw_arc_aa(c, 640.0f, 282.0f, 274.0f, 3.8f + 1.0f * urg_pulse, 0.305f - sw, sw, arc_col, 240);
+        draw_arc_aa(c, 640.0f, 282.0f, 274.0f, 3.8f + 1.0f * urg_pulse, 0.695f, sw, arc_col, 240);
+    }
+
+    // Phase Badge Pill with pop-in animation and breathing paused dot
+    float pop = anim ? anim->phase_pop.value : 1.0f;
+    int pop_dy = (int)((1.0f - pop) * 10.0f);
     const char *label = phase ? workout_phase_label(phase->type) : "Complete";
-    snprintf(text, sizeof(text), "%s%s", label, w->is_paused ? " (Paused)" : "");
+    snprintf(text, sizeof(text), "%s%s", label, w->is_paused ? "  *  PAUSED" : "");
     for (char *p = text; *p; ++p)
         if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
-    ui_font_draw_centered(c, 640, 166, text, 26, UI_FONT_SEMIBOLD, COL_WHITE, 220, false);
-    workout_format_duration((w->phase_remaining_ms + 999) / 1000, false, text, sizeof(text));
-    int px = strlen(text) <= 5 ? 176 : 142;
-    ui_font_draw_centered(c, 640, 290 - px / 2, text, px, UI_FONT_BOLD, COL_WHITE, 255, true);
+    int p_bw = ui_font_measure(text, 20, UI_FONT_BOLD, false) + 46;
+    int p_by = 154 + pop_dy;
+    fill_round_rect(c, 640 - p_bw / 2, p_by, p_bw, 34, 17.0f, COL_BLACK, 92);
+    stroke_round_rect(c, 640 - p_bw / 2, p_by, p_bw, 34, 17.0f, 1, ph_col, 175);
+    float dot_a = w->is_paused
+        ? (0.45f + 0.55f * (0.5f + 0.5f * sin_rad_ui((float)(vm->now_ms % 1400ULL) * (TWO_PI_UI / 1400.0f))))
+        : 1.0f;
+    fill_circle_aa(c, (float)(640 - p_bw / 2 + 18), (float)(p_by + 17), 5.0f, ph_col,
+                   (uint8_t)(dot_a * 255.0f + 0.5f));
+    ui_font_draw_centered(c, 640 + 6, p_by + 8, text, 20, UI_FONT_BOLD, COL_WHITE, 245, false);
 
+    // Giant Hero Phase Countdown with subtle drop shadow + final-5s warm glow
+    workout_format_duration((w->phase_remaining_ms + 999) / 1000, false, text, sizeof(text));
+    int px = strlen(text) <= 5 ? 172 : 138;
+    Rgb num_col = urgent ? mix_color(COL_WHITE, lighten_color(COL_AMBER, 0.45f), urg_pulse * 0.65f) : COL_WHITE;
+    draw_text_centered_shadow(c, 640, 286 - px / 2, text, px, UI_FONT_BOLD, num_col, 255, true, 135);
+
+    // Sleek phase-remaining bar right below hero digits
+    fill_round_rect(c, 460, 364, 360, 7, 3.5f, COL_BLACK, 95);
+    int pfill = (int)(360.0f * phase_frac + 0.5f);
+    if (pfill > 4) {
+        fill_grad_round_rect_v(c, 460, 364, pfill, 7, 3.5f, lighten_color(arc_col, 0.2f), arc_col, 245);
+        fill_circle_aa(c, (float)(460 + pfill - 3), 367.5f, 3.5f, COL_WHITE, 215);
+    }
+
+    // Coaching Cue Pill
     const char *cue = w->is_paused ? "Timer paused  *  Press A or tap Resume when ready" :
                       phase ? workout_phase_cue(phase->type) : "";
-    int cue_w = ui_font_measure(cue, 20, UI_FONT_SEMIBOLD, false) + 50;
-    fill_round_rect(c, 640 - cue_w / 2, 384, cue_w, 50, 25, COL_BLACK, 82);
-    stroke_round_rect(c, 640 - cue_w / 2, 384, cue_w, 50, 25, 1, COL_WHITE, 52);
-    ui_font_draw_centered(c, 640, 400, cue, 20, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+    int cue_w = ui_font_measure(cue, 19, UI_FONT_SEMIBOLD, false) + 56;
+    if (cue_w > 1120) cue_w = 1120;
+    fill_round_rect(c, 640 - cue_w / 2, 384, cue_w, 48, 24.0f, COL_BLACK, 96);
+    stroke_round_rect(c, 640 - cue_w / 2, 384, cue_w, 48, 24.0f, 1, COL_WHITE, 56);
+    fill_circle_aa(c, (float)(640 - cue_w / 2 + 18), 408.0f, 4.5f, ph_col, 240);
+    ui_font_draw_centered(c, 640 + 6, 399, cue, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
 
-    char stage[40], quests[50] = "", next[48] = "";
+    // Structured stage / next-up / quests metadata pills
+    char pills[3][48];
+    unsigned npills = 0;
     if (phase && w->settings.mode == WORKOUT_MODE_INTERVALS && workout_is_main_phase(phase->type))
-        snprintf(stage, sizeof(stage), "Set %u / %u", (unsigned)phase->set_num, (unsigned)w->total_sets);
-    else snprintf(stage, sizeof(stage), "Stage %u / %u", (unsigned)w->phase_index + 1, (unsigned)w->phase_count);
-    if (w->session_events_enabled)
-        snprintf(quests, sizeof(quests), "    *    %u side-quest%s done", (unsigned)w->completed_event_count,
-                 w->completed_event_count == 1 ? "" : "s");
+        snprintf(pills[npills++], 48, "Set %u / %u", (unsigned)phase->set_num, (unsigned)w->total_sets);
+    else snprintf(pills[npills++], 48, "Stage %u / %u", (unsigned)w->phase_index + 1, (unsigned)w->phase_count);
     if (w->phase_index + 1 < w->phase_count)
-        snprintf(next, sizeof(next), "    *    Next up   %s", workout_phase_label(w->phases[w->phase_index+1].type));
-    snprintf(text, sizeof(text), "%s%s%s", stage, next, quests);
-    ui_font_draw_centered(c, 640, 459, text, 19, UI_FONT_SEMIBOLD, COL_WHITE, 235, false);
+        snprintf(pills[npills++], 48, "Next: %s", workout_phase_label(w->phases[w->phase_index + 1].type));
+    if (w->session_events_enabled)
+        snprintf(pills[npills++], 48, "%u %s done", (unsigned)w->completed_event_count,
+                 w->completed_event_count == 1 ? "quest" : "quests");
+    int pw[3], total_pw = 0;
+    for (unsigned i = 0; i < npills; ++i) {
+        pw[i] = ui_font_measure(pills[i], 16, UI_FONT_SEMIBOLD, false) + 30;
+        total_pw += pw[i] + (i > 0 ? 12 : 0);
+    }
+    int px0 = 640 - total_pw / 2;
+    for (unsigned i = 0; i < npills; ++i) {
+        fill_round_rect(c, px0, 448, pw[i], 30, 15.0f, COL_BLACK, 72);
+        stroke_round_rect(c, px0, 448, pw[i], 30, 15.0f, 1, COL_WHITE, 38);
+        ui_font_draw_centered(c, px0 + pw[i] / 2, 456, pills[i], 16, UI_FONT_SEMIBOLD, COL_WHITE, 238, false);
+        px0 += pw[i] + 12;
+    }
 
+    // Frosted glass action buttons with vector icons
     RideControl controls[5];
     unsigned n = ride_controls(w, controls);
     for (unsigned i = 0; i < n; ++i) {
         const RideControl *b = &controls[i];
         bool end = b->hit == UI_HIT_TRACKER_END;
         bool skip_c = b->hit == UI_HIT_TRACKER_SKIP && w->skip_confirm_pending;
-        Rgb btn_col = end ? COL_DANGER : (skip_c ? (Rgb){140, 78, 8} : COL_WHITE);
-        uint8_t btn_a = end ? (w->end_confirm_pending ? 255 : 192) : (skip_c ? 235 : 31);
-        Rgb brd_col = end ? (Rgb){255,138,128} : (skip_c ? COL_AMBER : COL_WHITE);
-        uint8_t brd_a = end ? 90 : (skip_c ? 210 : 45);
-        fill_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 8, btn_col, btn_a);
-        stroke_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 8, 1, brd_col, brd_a);
-        ui_font_draw_centered(c, b->x + b->width / 2, TRK_BTN_Y + 22, b->label, 20,
-                              UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+        if (end && w->end_confirm_pending) {
+            draw_glow_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 10.0f, COL_RED, 180);
+        } else if (skip_c) {
+            draw_glow_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 10.0f, COL_AMBER, 170);
+        }
+        Rgb btn_col = end ? COL_DANGER : (skip_c ? (Rgb){156, 84, 10} : COL_WHITE);
+        uint8_t btn_a = end ? (w->end_confirm_pending ? 255 : 200) : (skip_c ? 238 : 36);
+        Rgb brd_col = end ? (Rgb){255, 148, 138} : (skip_c ? COL_AMBER : COL_WHITE);
+        uint8_t brd_a = end ? 115 : (skip_c ? 225 : 62);
+        fill_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 10.0f, btn_col, btn_a);
+        stroke_round_rect(c, b->x, TRK_BTN_Y, b->width, TRK_BTN_H, 10.0f, 1, brd_col, brd_a);
+        fill_span(c, b->x + 10, b->x + b->width - 10, TRK_BTN_Y + 1, COL_WHITE, 44);
+        int lw = ui_font_measure(b->label, 19, UI_FONT_SEMIBOLD, false);
+        int tot = 18 + 9 + lw;
+        int sx = b->x + (b->width - tot) / 2;
+        draw_ui_icon(c, b->icon, (float)sx + 9.0f, (float)(TRK_BTN_Y + TRK_BTN_H / 2), 18.0f, COL_WHITE, 250);
+        ui_font_draw(c, sx + 27, TRK_BTN_Y + 23, b->label, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, 0, false);
     }
     if (w->skip_confirm_pending && n > 1) {
         const RideControl *skip_btn = &controls[1];
-        ui_font_draw_centered(c, skip_btn->x + skip_btn->width / 2, TRK_BTN_Y - 25,
-                              "Press R again to skip", 16, UI_FONT_SEMIBOLD, COL_AMBER, 255, false);
+        ui_font_draw_centered(c, skip_btn->x + skip_btn->width / 2, TRK_BTN_Y - 24,
+                              "Press R again to skip", 15, UI_FONT_BOLD, COL_AMBER, 255, false);
     }
     if (w->end_confirm_pending && n > 0) {
         const RideControl *end_btn = &controls[n - 1];
-        ui_font_draw_centered(c, end_btn->x + end_btn->width / 2, TRK_BTN_Y - 25,
-                              "Press B again to end", 16, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+        ui_font_draw_centered(c, end_btn->x + end_btn->width / 2, TRK_BTN_Y - 24,
+                              "Press B again to end", 15, UI_FONT_BOLD, COL_WHITE, 255, false);
     }
 }
 
-static void draw_event_overlay(Canvas *c, const UiViewModel *vm) {
+static void draw_event_overlay(Canvas *c, const UiViewModel *vm, const UiAnimator *anim) {
     const WorkoutState *w = vm->workout;
-    // Two smooth 900 ms pulses, then a steady dim backdrop.
     uint64_t age = vm->now_ms >= w->event_opened_ms ? vm->now_ms - w->event_opened_ms : 0;
-    float t = age < 1800 ? ease(1 - absf((float)(age % 900) / 450 - 1)) : 0;
-    Rgb backdrop = mix_color((Rgb){12,16,23}, COL_GREEN, t);
-    fill_rect(c, 0, 0, c->w, c->h - 60, backdrop, (uint8_t)(237 - 122 * t));
-    panel(c, Q_CARD_X, Q_CARD_Y, Q_CARD_W, Q_CARD_H, 20, (Rgb){30,36,46});
-    stroke_round_rect(c, Q_CARD_X, Q_CARD_Y, Q_CARD_W, Q_CARD_H, 20, 2, COL_GREEN_HI, 255);
+    float pulse = age < 1800 ? ease_curve(1.0f - absf((float)(age % 900) / 450.0f - 1.0f), EASE_IN_OUT) : 0.0f;
+    float mt = anim ? clampf(anim->modal_anim.value, 0.0f, 1.0f) : 1.0f;
+    float lift = ease_curve(mt, EASE_OUT_BACK);
+    int dy = (int)((1.0f - lift) * 28.0f);
 
-    // Full-pill badge
-    const char *badge = "SIDE-QUEST * BIKE TIMER PAUSED";
-    int bw = ui_font_measure(badge, 16, UI_FONT_BOLD, false) + 42;
-    fill_round_rect(c, c->w / 2 - bw / 2, Q_CARD_Y + 22, bw, 34, 17.0f, COL_GREEN_HI, 48);
-    ui_font_draw_centered(c, c->w / 2, Q_CARD_Y + 31, badge, 16, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, false);
+    Rgb backdrop = mix_color((Rgb){10, 14, 21}, COL_GREEN, pulse * 0.85f);
+    uint8_t dim_a = (uint8_t)((236.0f - 110.0f * pulse) * mt + 0.5f);
+    fill_rect(c, 0, 0, c->w, c->h - 60, backdrop, dim_a);
+
+    draw_glow_round_rect(c, Q_CARD_X, Q_CARD_Y + dy, Q_CARD_W, Q_CARD_H, 20.0f,
+                         COL_GREEN_HI, (uint8_t)(110.0f + 95.0f * pulse));
+    panel(c, Q_CARD_X, Q_CARD_Y + dy, Q_CARD_W, Q_CARD_H, 20, (Rgb){24, 30, 40});
+    stroke_round_rect(c, Q_CARD_X, Q_CARD_Y + dy, Q_CARD_W, Q_CARD_H, 20.0f, 2, COL_GREEN_HI, 245);
+    fill_grad_rect_h(c, Q_CARD_X + 26, Q_CARD_Y + dy + 2, Q_CARD_W - 52, 3, COL_GREEN_HI, COL_SKY, 200);
+
+    // Full-pill badge with vector spark
+    const char *badge = "SIDE-QUEST  *  BIKE TIMER PAUSED";
+    int bw = ui_font_measure(badge, 15, UI_FONT_BOLD, false) + 56;
+    fill_round_rect(c, c->w / 2 - bw / 2, Q_CARD_Y + dy + 22, bw, 34, 17.0f, COL_GREEN_HI, 42);
+    stroke_round_rect(c, c->w / 2 - bw / 2, Q_CARD_Y + dy + 22, bw, 34, 17.0f, 1, COL_GREEN_HI, 130);
+    draw_spark_icon(c, (float)(c->w / 2 - bw / 2 + 20), (float)(Q_CARD_Y + dy + 39), 15.0f, COL_GREEN_LIGHT, 250);
+    ui_font_draw_centered(c, c->w / 2 + 8, Q_CARD_Y + dy + 32, badge, 15, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, false);
 
     // Quest Title
     int length = ui_font_measure(w->current_event_text, 30, UI_FONT_BOLD, false);
     int size = length > 2050 ? 23 : 30;
     int top = length <= Q_CARD_W - 88 ? 100 : length < 1450 ? 85 : 68;
-    ui_font_draw_wrapped(c, Q_CARD_X + 44, Q_CARD_Y + top, Q_CARD_W - 88, size == 30 ? 3 : 4, size + 4,
+    ui_font_draw_wrapped(c, Q_CARD_X + 44, Q_CARD_Y + dy + top, Q_CARD_W - 88, size == 30 ? 3 : 4, size + 4,
                          w->current_event_text, size, UI_FONT_BOLD, COL_WHITE, 255, true);
-    ui_font_draw_centered(c, c->w / 2, Q_CARD_Y + 180,
+    ui_font_draw_centered(c, c->w / 2, Q_CARD_Y + dy + 180,
                           "Keep good form and protect your joints. Bike timer resumes when ready.",
-                          18, UI_FONT_REGULAR, COL_MUTED, 235, false);
+                          17, UI_FONT_REGULAR, COL_MUTED, 235, false);
 
     // Side-Quest Mini-Timer Box
-    fill_round_rect(c, Q_TMR_X, Q_TMR_Y, Q_TMR_W, Q_TMR_H, 16.0f, COL_WHITE, 14);
-    stroke_round_rect(c, Q_TMR_X, Q_TMR_Y, Q_TMR_W, Q_TMR_H, 16.0f, 1, COL_WHITE, 30);
-    ui_font_draw(c, Q_TMR_X + 20, Q_TMR_Y + 15, "SIDE-QUEST TIMER", 15, UI_FONT_BOLD, COL_DIM, 230, 0, false);
+    fill_grad_round_rect_v(c, Q_TMR_X, Q_TMR_Y + dy, Q_TMR_W, Q_TMR_H, 16.0f,
+                           (Rgb){21, 27, 36}, (Rgb){15, 19, 27}, 255);
+    stroke_round_rect(c, Q_TMR_X, Q_TMR_Y + dy, Q_TMR_W, Q_TMR_H, 16.0f, 1, COL_WHITE, 34);
+    ui_font_draw(c, Q_TMR_X + 20, Q_TMR_Y + dy + 15, "SIDE-QUEST TIMER", 14, UI_FONT_BOLD, COL_DIM, 235, 0, false);
     char hint[32];
     snprintf(hint, sizeof(hint), "%s: %us", w->quest_timer.detected ? "Detected" : "Preset",
              (unsigned)(w->quest_timer.default_ms / 1000u));
-    int hw = ui_font_measure(hint, 15, UI_FONT_SEMIBOLD, false);
-    ui_font_draw(c, Q_TMR_X + Q_TMR_W - 20 - hw, Q_TMR_Y + 15, hint, 15, UI_FONT_SEMIBOLD, COL_MUTED, 235, 0, false);
+    int hw = ui_font_measure(hint, 14, UI_FONT_SEMIBOLD, false) + 20;
+    fill_round_rect(c, Q_TMR_X + Q_TMR_W - 18 - hw, Q_TMR_Y + dy + 11, hw, 24, 12.0f, COL_SKY, 30);
+    ui_font_draw_centered(c, Q_TMR_X + Q_TMR_W - 18 - hw / 2, Q_TMR_Y + dy + 16, hint, 14, UI_FONT_SEMIBOLD, COL_SKY, 245, false);
 
     char qtime[16];
     uint32_t qsecs = (w->quest_timer.remaining_ms + 999u) / 1000u;
     workout_format_duration(qsecs, false, qtime, sizeof(qtime));
     bool qdone = (w->quest_timer.remaining_ms == 0u);
-    ui_font_draw_centered(c, c->w / 2, Q_TMR_Y + 39, qtime, 60, UI_FONT_BOLD,
-                          qdone ? COL_GREEN_LIGHT : COL_WHITE, 255, true);
+    bool qurg = w->quest_timer.is_running && w->quest_timer.remaining_ms > 0u && w->quest_timer.remaining_ms <= 3000u;
+    float qu_p = qurg ? (0.5f + 0.5f * sin_rad_ui((float)(vm->now_ms % 800ULL) * (TWO_PI_UI / 800.0f))) : 0.0f;
+    Rgb qcol = qdone ? COL_GREEN_LIGHT : (qurg ? mix_color(COL_WHITE, COL_AMBER, qu_p * 0.8f) : COL_WHITE);
+    draw_text_centered_shadow(c, c->w / 2, Q_TMR_Y + dy + 40, qtime, 60, UI_FONT_BOLD, qcol, 255, true, 120);
 
     const char *tbtn = w->quest_timer.is_running
                            ? "Pause Timer"
                            : (qdone ? "Restart Timer" : "Start Timer");
     if (w->quest_timer.default_ms > 0) {
-        float fraction = clampf(1 - (float)w->quest_timer.remaining_ms / w->quest_timer.default_ms, 0, 1);
-        fill_rect(c, Q_TOGGLE_X, Q_TOGGLE_Y - 12, 552, 3, COL_WHITE, 28);
-        fill_rect(c, Q_TOGGLE_X, Q_TOGGLE_Y - 12, (int)(552 * fraction), 3, COL_GREEN_HI, 245);
+        float fraction = anim ? clampf(anim->quest_bar.value, 0.0f, 1.0f)
+                              : clampf(1.0f - (float)w->quest_timer.remaining_ms / (float)w->quest_timer.default_ms, 0.0f, 1.0f);
+        fill_round_rect(c, Q_TOGGLE_X, Q_TOGGLE_Y + dy - 14, 552, 6, 3.0f, COL_WHITE, 28);
+        int qfw = (int)(552.0f * fraction + 0.5f);
+        if (qfw > 4) {
+            Rgb barc = qurg ? COL_AMBER : COL_GREEN_HI;
+            fill_grad_round_rect_v(c, Q_TOGGLE_X, Q_TOGGLE_Y + dy - 14, qfw, 6, 3.0f,
+                                   lighten_color(barc, 0.2f), barc, 245);
+            fill_circle_aa(c, (float)(Q_TOGGLE_X + qfw - 3), (float)(Q_TOGGLE_Y + dy - 11), 3.5f, COL_WHITE, 220);
+        }
     }
-    action(c, Q_TOGGLE_X, Q_TOGGLE_Y, Q_TOGGLE_W, Q_TOGGLE_H, tbtn, COL_BTN, 18);
-    action(c, Q_RESET_X, Q_RESET_Y, Q_RESET_W, Q_RESET_H, "Reset", COL_BTN, 18);
+    action_icon(c, Q_TOGGLE_X, Q_TOGGLE_Y + dy, Q_TOGGLE_W, Q_TOGGLE_H,
+                w->quest_timer.is_running ? ICON_PAUSE : ICON_PLAY, tbtn, COL_BTN, 18);
+    action_icon(c, Q_RESET_X, Q_RESET_Y + dy, Q_RESET_W, Q_RESET_H, ICON_REFRESH, "Reset", COL_BTN, 18);
     static const unsigned seconds[] = {30, 45, 60};
     static const int positions[] = {Q_PRE30_X, Q_PRE45_X, Q_PRE60_X};
     static const char *const labels[] = {"30s", "45s", "60s"};
     for (int i = 0; i < 3; ++i) {
         bool active = w->quest_timer.default_ms == seconds[i] * 1000;
-        action(c, positions[i], Q_PRE_Y, Q_PRE_W, Q_PRE_H, labels[i], active ? COL_GREEN : COL_BTN, 18);
+        action(c, positions[i], Q_PRE_Y + dy, Q_PRE_W, Q_PRE_H, labels[i], active ? COL_GREEN : COL_BTN, 18);
     }
-    action(c, Q_DONE_X, Q_ACT_Y, Q_DONE_W, Q_ACT_H, "DONE - RESUME", COL_GREEN, 22);
-    action(c, Q_REROLL_X, Q_ACT_Y, Q_REROLL_W, Q_ACT_H, "Reroll", COL_BTN, 19);
-    action(c, Q_SKIP_X, Q_ACT_Y, Q_SKIP_W, Q_ACT_H, "Skip", COL_BTN, 19);
+    action_icon(c, Q_DONE_X, Q_ACT_Y + dy, Q_DONE_W, Q_ACT_H, ICON_CHECK, "DONE - RESUME", COL_GREEN, 21);
+    action_icon(c, Q_REROLL_X, Q_ACT_Y + dy, Q_REROLL_W, Q_ACT_H, ICON_REFRESH, "Reroll", COL_BTN, 19);
+    action_icon(c, Q_SKIP_X, Q_ACT_Y + dy, Q_SKIP_W, Q_ACT_H, ICON_SKIP, "Skip", COL_BTN, 19);
 }
 
 static int completed_list_top(const WorkoutState *w) {
@@ -2307,45 +3386,66 @@ static void draw_summary_screen(Canvas *c, const UiViewModel *vm, float offset) 
     const WorkoutState *w = vm->workout;
     bool show_list = w->completed_event_count > 0;
     int y = show_list ? SUM_Y : (w->settings.profile.enabled ? 211 : 250);
-    panel(c, SUM_X, y, SUM_W, SUM_Y + SUM_H - y, 16, COL_CARD_DARK);
-    ui_font_draw_centered(c, 640, y + 20, w->completed_naturally ? "Ride Complete!" : "Ride Summary",
-                          30, UI_FONT_BOLD, COL_WHITE, 255, false);
+    panel(c, SUM_X, y, SUM_W, SUM_Y + SUM_H - y, 18, COL_CARD_DARK);
+
+    // Celebratory header medallion
+    Rgb badge_col = w->completed_naturally ? COL_GREEN_HI : COL_SKY;
+    fill_circle_aa(c, 504.0f, (float)(y + 34), 17.0f, badge_col, 44);
+    draw_arc_aa(c, 504.0f, (float)(y + 34), 17.0f, 1.3f, 0.0f, 1.0f, badge_col, 210);
+    draw_ui_icon(c, w->completed_naturally ? ICON_CHECK : ICON_CLOCK, 504.0f, (float)(y + 34), 18.0f, badge_col, 255);
+    draw_text_centered_shadow(c, 654, y + 20, w->completed_naturally ? "Ride Complete!" : "Ride Summary",
+                              29, UI_FONT_BOLD, COL_WHITE, 255, false, 100);
+
     char text[160];
     workout_format_duration(w->total_active_ms / 1000, true, text, sizeof(text));
-    ui_font_draw_centered(c, 640, y + 65, text, 66, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, true);
-    ui_font_draw_centered(c, 640, y + 140, "TOTAL ACTIVE RIDE TIME", 16, UI_FONT_SEMIBOLD, COL_MUTED, 255, false);
+    draw_text_centered_shadow(c, 640, y + 62, text, 64, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, true, 120);
+    ui_font_draw_centered(c, 640, y + 132, "TOTAL ACTIVE RIDE TIME", 15, UI_FONT_BOLD, COL_MUTED, 235, false);
+
+    // Structured stat cards row
+    int card_y = y + 162;
+    int left_cx = SUM_X + 36, card_w = (SUM_W - 88) / 2;
+    group_box(c, left_cx, card_y, card_w, 64);
+    ui_font_draw(c, left_cx + 16, card_y + 10, "WORKOUT MODE", 12, UI_FONT_BOLD, COL_DIM, 230, 0, false);
     snprintf(text, sizeof(text), "%s  *  %s", w->settings.mode == WORKOUT_MODE_ZONE2 ? "Zone 2 Steady" : "Intervals",
-             w->completed_naturally ? "All stages complete" : "Ended early");
-    ui_font_draw_centered(c, 640, y + 174, text, 19, UI_FONT_SEMIBOLD, COL_WHITE, 255, false);
+             w->completed_naturally ? "Complete" : "Ended Early");
+    ui_font_draw(c, left_cx + 16, card_y + 30, text, 17, UI_FONT_BOLD, COL_WHITE, 255, card_w - 28, false);
+
+    int right_cx = left_cx + card_w + 16;
+    group_box(c, right_cx, card_y, card_w, 64);
+    ui_font_draw(c, right_cx + 16, card_y + 10, "7-DAY ROLLING TOTAL", 12, UI_FONT_BOLD, COL_DIM, 230, 0, false);
     uint32_t rides, minutes;
     workout_weekly_stats(&w->history, vm->now_epoch_sec, &rides, &minutes);
-    snprintf(text, sizeof(text), "Last 7 days   *   %u active min across %u %s", (unsigned)minutes,
+    snprintf(text, sizeof(text), "%u active min  *  %u %s", (unsigned)minutes,
              (unsigned)rides, rides == 1 ? "ride" : "rides");
-    ui_font_draw_centered(c, 640, y + 206, text, 18, UI_FONT_SEMIBOLD, COL_BLUE_LIGHT, 255, false);
+    ui_font_draw(c, right_cx + 16, card_y + 30, text, 17, UI_FONT_BOLD, COL_BLUE_LIGHT, 255, card_w - 28, false);
+
     if (w->settings.profile.enabled) {
         PulseSummary summary = pulse_summary(&w->pulse);
         format_pulse_summary(&summary, text, sizeof(text));
-        ui_font_draw_wrapped(c, SUM_X + 24, y + 239, SUM_W - 48, 2, 20, text,
-                             17, UI_FONT_REGULAR, COL_MUTED, 255, true);
+        fill_round_rect(c, left_cx, card_y + 74, SUM_W - 72, 38, 10.0f, (Rgb){22, 31, 44}, 255);
+        stroke_round_rect(c, left_cx, card_y + 74, SUM_W - 72, 38, 10.0f, 1, COL_SKY, 80);
+        draw_heart_icon(c, (float)(left_cx + 22), (float)(card_y + 93), 13.0f, COL_RED, 240);
+        ui_font_draw(c, left_cx + 40, card_y + 85, text, 16, UI_FONT_SEMIBOLD, COL_WHITE, 245, SUM_W - 124, false);
     }
     if (show_list) {
         int x = SUM_X + 36, top = completed_list_top(w);
         int width = SUM_W - 72;
         group_box(c, x, top, width, 179);
         snprintf(text, sizeof(text), "Side-Quests Completed (%u)", (unsigned)w->completed_event_count);
-        ui_font_draw(c, x + 18, top + 12, text, 18, UI_FONT_SEMIBOLD, COL_GREEN_LIGHT, 255, 0, false);
+        ui_font_draw(c, x + 18, top + 12, text, 17, UI_FONT_BOLD, COL_GREEN_LIGHT, 255, 0, false);
         Canvas rows = list_surface(c, top + 41, 25 * UI_SUMMARY_ROWS);
         unsigned first = (unsigned)offset;
         for (unsigned i = first; i < w->completed_event_count && i <= first + UI_SUMMARY_ROWS && rows.fb; ++i) {
-            int row = (int)(i * 25) - (int)(offset * 25 + 0.5f);
+            int row = (int)(i * 25) - (int)(offset * 25.0f + 0.5f);
             if (row >= rows.h) break;
-            fill_circle_aa(&rows, x + 24, row + 10, 3, COL_MUTED, 255);
-            ui_font_draw(&rows, x + 40, row, w->completed_events[i], 17, UI_FONT_REGULAR,
+            draw_check_icon(&rows, (float)(x + 24), (float)(row + 10), 11.0f, COL_GREEN_HI, 240);
+            ui_font_draw(&rows, x + 40, row, w->completed_events[i], 16, UI_FONT_REGULAR,
                          COL_WHITE, 245, width - 68, false);
         }
         scroll_thumb(c, x + width - 14, top + 41, rows.h, w->completed_event_count, UI_SUMMARY_ROWS, offset);
     }
-    action(c, SUM_NEW_X, SUM_NEW_Y, SUM_NEW_W, SUM_NEW_H, "NEW RIDE", COL_GREEN, 23);
+    draw_glow_round_rect(c, SUM_NEW_X, SUM_NEW_Y, SUM_NEW_W, SUM_NEW_H, 10.0f, COL_GREEN_HI, 110);
+    action_icon(c, SUM_NEW_X, SUM_NEW_Y, SUM_NEW_W, SUM_NEW_H, ICON_PLAY, "NEW RIDE", COL_GREEN, 22);
 }
 
 static bool in_rect(int x, int y, int rx, int ry, int rw, int rh) {
@@ -2517,7 +3617,6 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
         if (in_rect(x, y, HOME_CHIP_X2, HOME_CHIP_Y1, HOME_CHIP_W2, HOME_CHIP_H)) return UI_HIT_TOGGLE_HAPTICS;
         if (in_rect(x, y, HOME_START_X, HOME_START_Y, HOME_START_W, HOME_START_H)) return UI_HIT_START_RIDE;
 
-        // Right Column: Live Activity Tracker on Home Screen
         if (in_rect(x, y, HOME_PREV_M_X, HOME_NAV_Y, HOME_NAV_W, HOME_NAV_H)) return UI_HIT_ACT_PREV_MONTH;
         if (in_rect(x, y, HOME_MLBL_X, HOME_NAV_Y, HOME_MLBL_W, HOME_NAV_H)) return UI_HIT_ACT_TODAY_MONTH;
         if (in_rect(x, y, HOME_NEXT_M_X, HOME_NAV_Y, HOME_NAV_W, HOME_NAV_H)) return UI_HIT_ACT_NEXT_MONTH;
@@ -2578,7 +3677,6 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
     if (w->screen == SCREEN_HISTORY) {
         if (vm->hist_modal != HIST_MODAL_NONE) return hit_test_activity_modal(vm, x, y, arg_out);
 
-        // 3-way tab switcher
         if (in_rect(x, y, HTAB_LIST_X, HTAB_Y, HTAB_W, HTAB_H)) return UI_HIT_HIST_TAB_LIST;
         if (in_rect(x, y, HTAB_MONTH_X, HTAB_Y, HTAB_W, HTAB_H)) return UI_HIT_HIST_TAB_MONTH;
         if (in_rect(x, y, HTAB_GH_X, HTAB_Y, HTAB_W, HTAB_H)) return UI_HIT_HIST_TAB_GITHUB;
@@ -2592,7 +3690,6 @@ UiHit ui_hit_test(const UiViewModel *vm, int x, int y, unsigned *arg_out) {
             return UI_HIT_NONE;
         }
 
-        // Month / GitHub left panel + bottom bar
         if (in_rect(x, y, ACT_PREV_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H)) return UI_HIT_ACT_PREV_MONTH;
         if (in_rect(x, y, ACT_NEXT_X, ACT_NAV_Y, ACT_NAV_W, ACT_NAV_H)) return UI_HIT_ACT_NEXT_MONTH;
         if (in_rect(x, y, ACT_MONTH_LBL_X, ACT_NAV_Y, ACT_MONTH_LBL_W, ACT_NAV_H)) return UI_HIT_ACT_TODAY_MONTH;
@@ -2644,21 +3741,35 @@ void ui_render_to_buffer(uint32_t *fb, uint32_t width, uint32_t height, uint32_t
     UiAnimator local = {0};
     if (!anim) anim = &local;
     Rgb bg = update_animation(anim, vm);
-    fill_rect(&c, 0, 0, c.w, c.h, bg, 255);
     WorkoutScreen scr = vm->workout->screen;
-    if (scr == SCREEN_SETUP) panel(&c, 28, 8, 1224, 642, 16, COL_CARD_DARK);
-    if (scr != SCREEN_TRACKER) draw_header(&c, vm);
+    draw_ambient_backdrop(&c, bg, scr == SCREEN_TRACKER);
 
-    if (scr == SCREEN_SETUP) draw_setup_screen(&c, vm, anim);
-    else if (scr == SCREEN_HEARTBEAT) draw_heartbeat_screen(&c, vm, anim);
-    else if (scr == SCREEN_EVENTS) draw_events_screen(&c, vm, anim->scroll.value);
-    else if (scr == SCREEN_HISTORY) draw_history_screen(&c, vm, anim);
+    // Subtle vertical screen-entrance lift on newly entered screens.
+    float enter_v = clampf(anim->screen_enter.value, 0.0f, 1.0f);
+    int enter_dy = (int)((1.0f - enter_v) * 12.0f + 0.5f);
+    Canvas view = c;
+    if (enter_dy > 0 && enter_dy < c.h - 60) {
+        view.fb = c.fb + enter_dy * c.stride;
+        view.h = c.h - enter_dy;
+    }
+
+    if (scr == SCREEN_SETUP) panel(&view, 28, 8, 1224, 642, 16, COL_CARD_DARK);
+    if (scr != SCREEN_TRACKER) draw_header(&view, vm);
+
+    if (scr == SCREEN_SETUP) draw_setup_screen(&view, vm, anim);
+    else if (scr == SCREEN_HEARTBEAT) draw_heartbeat_screen(&view, vm, anim);
+    else if (scr == SCREEN_EVENTS) draw_events_screen(&view, vm, anim->scroll.value);
+    else if (scr == SCREEN_HISTORY) draw_history_screen(&view, vm, anim);
     else if (scr == SCREEN_TRACKER) {
-        draw_tracker_screen(&c, vm, anim);
-        if (vm->workout->is_event_active) draw_event_overlay(&c, vm);
-    } else draw_summary_screen(&c, vm, anim->scroll.value);
+        draw_tracker_screen(&view, vm, anim);
+        if (vm->workout->is_event_active) draw_event_overlay(&c, vm, anim);
+    } else draw_summary_screen(&view, vm, anim->scroll.value);
+
+    if (enter_v < 0.99f) {
+        fill_rect(&c, 0, 0, c.w, c.h - 60, bg, (uint8_t)((1.0f - enter_v) * 110.0f + 0.5f));
+    }
     draw_footer(&c, vm);
-    draw_toast_pill(&c, vm->status_toast);
+    draw_toast_pill(&c, vm, anim);
 }
 
 static uint64_t hash_u64(uint64_t h, uint64_t v) {
@@ -2848,10 +3959,16 @@ bool ui_draw(UiContext *ui, const UiViewModel *vm) {
     if (!ui || !ui->initialized || !vm || !vm->workout) return false;
     const WorkoutState *w = vm->workout;
     bool quest_pulse = w->screen == SCREEN_TRACKER && w->is_event_active &&
-                       vm->now_ms >= w->event_opened_ms &&
-                       vm->now_ms - w->event_opened_ms <= 1900ULL;
+                       ((vm->now_ms >= w->event_opened_ms && vm->now_ms - w->event_opened_ms <= 1900ULL) ||
+                        (w->quest_timer.is_running && w->quest_timer.remaining_ms <= 3000u));
+    bool tracker_fx = w->screen == SCREEN_TRACKER && w->is_running && !w->is_event_active &&
+                      ((w->phase_remaining_ms <= 5000ULL && !w->is_paused) ||
+                       w->is_paused || w->can_undo_skip ||
+                       (vm->camera && vm->camera->running));
+    bool heartbeat_fx = w->screen == SCREEN_HEARTBEAT && vm->camera && vm->camera->running;
+    bool live_fx = quest_pulse || tracker_fx || heartbeat_fx;
     uint64_t hash = ui_view_hash(vm);
-    if (ui->has_frame && !ui->anim.busy && !quest_pulse && hash == ui->last_frame_hash) {
+    if (ui->has_frame && !ui->anim.busy && !live_fx && hash == ui->last_frame_hash) {
         return false;
     }
     u32 stride = 0;
