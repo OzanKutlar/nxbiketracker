@@ -186,6 +186,11 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertTrue(any("scr=3" in f and "checks=1" in f for f in frames))
         self.assertTrue(any("scr=4" in f and "hist=1" in f and "checks=1" in f for f in frames))
 
+    def test_assumed_default_hr_when_sensor_closed_accumulates_calories_and_persists(self):
+        frames = self.run_scenario("assumed-hr-ride")
+        self.assertTrue(any("scr=3" in f and "checks=1" in f and "starts=0" in f for f in frames))
+        self.assertTrue(any("scr=4" in f and "hist=1" in f and "checks=1" in f for f in frames))
+
     def test_minute_prompts_and_skip_do_not_interrupt_active_time(self):
         frames = self.run_scenario("pulse-ride")
         self.assertTrue(any("scr=3" in f and "act=0 " in f and "starts=1 ir=1" in f for f in frames))

@@ -25,7 +25,8 @@ typedef struct {
 typedef struct {
     bool enabled;
     CalorieFormula formula;
-    uint16_t age, kg;  // zero means not entered
+    uint16_t age, kg;     // zero means not entered
+    uint16_t default_bpm; // zero means not entered (assumed when !enabled)
 } PulseProfile;
 
 typedef struct {
@@ -38,6 +39,7 @@ typedef struct {
     uint64_t bpm_covered_ms, bpm_weighted_ms;
     uint32_t bpm_sum;
     uint16_t bpm, peak_bpm, readings;
+    bool assumed;
     double kcal, kcal_per_min;
 } RidePulse;
 
@@ -46,6 +48,7 @@ double calories_rate(const PulseProfile *profile, unsigned bpm);
 bool heart_zone2_range(const PulseProfile *profile, HeartZoneRange *out);
 HeartZone heart_zone2_classify(const PulseProfile *profile, unsigned bpm);
 const char *heart_zone2_label(HeartZone zone);
+void pulse_init_ride(RidePulse *ride, const PulseProfile *profile);
 bool pulse_take_prompt(RidePulse *ride, uint64_t active_ms);
 bool pulse_record(RidePulse *ride, const PulseProfile *profile, unsigned bpm, uint64_t active_ms);
 bool pulse_current(const RidePulse *ride, uint64_t active_ms);

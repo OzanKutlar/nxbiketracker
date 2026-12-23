@@ -493,6 +493,11 @@ static void adjust_profile(App *app, unsigned row, int delta) {
         else if (delta < 0 && p->kg == PROFILE_MIN_KG) p->kg = 0;
         else adjust_u16_clamped(&p->kg, delta, PROFILE_MIN_KG, PROFILE_MAX_KG);
         break;
+    case PROFILE_DEFAULT_HR:
+        if (!p->default_bpm) p->default_bpm = 120;
+        else if (delta < 0 && p->default_bpm <= PULSE_MIN_BPM) p->default_bpm = 0;
+        else adjust_u16_clamped(&p->default_bpm, delta, PULSE_MIN_BPM, PULSE_MAX_BPM);
+        break;
     }
     app->profile_dirty = true;
 }
@@ -659,6 +664,9 @@ static bool handle_setup_adjust(App *app, int delta, uint64_t now_ms) {
         step_sound_level(s, dir);
         if (s->sound_enabled) sound_play(WORKOUT_CUE_SOFT_TICK, now_ms);
         changed = true;
+    } else if (f == SETUP_FOCUS_HEARTBEAT) {
+        s->profile.enabled = !s->profile.enabled;
+        changed = true;
     } else if (f == SETUP_FOCUS_HAPTICS) {
         s->haptics_enabled = !s->haptics_enabled;
         if (s->haptics_enabled) haptics_play(WORKOUT_CUE_SOFT_TICK, now_ms);
@@ -744,6 +752,11 @@ static bool app_handle_touch_hit(App *app, UiHit hit, unsigned arg, uint64_t now
         return true;
     case UI_HIT_HEARTBEAT:
         open_heartbeat(app);
+        return true;
+    case UI_HIT_TOGGLE_HEARTBEAT:
+        s->profile.enabled = !s->profile.enabled;
+        app->setup_focus = SETUP_FOCUS_HEARTBEAT;
+        app_mark_settings_dirty(app, now_ms);
         return true;
     case UI_HIT_TEST_PULSE:
         begin_check(app, now_ms);

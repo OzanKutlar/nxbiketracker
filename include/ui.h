@@ -73,6 +73,7 @@ typedef enum {
     UI_HIT_QUEST_SKIP,
     UI_HIT_SUMMARY_NEW_RIDE,
     UI_HIT_HEARTBEAT,
+    UI_HIT_TOGGLE_HEARTBEAT,
     UI_HIT_TEST_PULSE,
     UI_HIT_STOP_PULSE,
     UI_HIT_PROFILE_MINUS,
@@ -130,7 +131,7 @@ typedef enum {
     HIST_MODAL_GOALS = 3,
 } HistoryModal;
 
-enum { PROFILE_CHECKS, PROFILE_FORMULA, PROFILE_AGE, PROFILE_KG, PROFILE_ROWS };
+enum { PROFILE_CHECKS, PROFILE_FORMULA, PROFILE_AGE, PROFILE_KG, PROFILE_DEFAULT_HR, PROFILE_ROWS };
 enum { MANUAL_ROW_DATE, MANUAL_ROW_MODE, MANUAL_ROW_DURATION, MANUAL_ROW_KCAL, MANUAL_ROWS };
 enum { GOALS_ROW_TIME, GOALS_ROW_KCAL, GOALS_ROWS };
 
@@ -195,7 +196,7 @@ typedef struct {
     uint16_t last_phase_index;
     bool has_sel_pos;
     uint64_t last_ms;
-    UiTransition red, green, blue, tab, events, sound, haptics, scroll, progress, pulse, grid_morph;
+    UiTransition red, green, blue, tab, events, sound, haptics, heartbeat, scroll, progress, pulse, grid_morph;
     UiTransition screen_enter, modal_anim, toast_anim, results;
     UiTransition home_vtab, home_mtab, hist_tab, act_metric, month_bar;
     UiTransition sel_x, sel_y, phase_pop, quest_bar;

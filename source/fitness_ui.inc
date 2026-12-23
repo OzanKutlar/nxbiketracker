@@ -166,10 +166,13 @@ static void fit_profile(Canvas *c,const UiViewModel *vm) {
     const FitJournal *b=&f->book;
     label(c,69,92,33,COL_WHITE,560,"Profile & preferences");
     const char *names[]={"Heartbeat & calorie profile","Activity goals","Weight goal","Show weight","Moving scenery","Effort reminders"};
-    char buf[32],info[60];
+    char buf[32],info[60],hr[32];
+    if(vm->workout->settings.profile.enabled) snprintf(hr,sizeof(hr),"Sensor On");
+    else if(vm->workout->settings.profile.default_bpm) snprintf(hr,sizeof(hr),"Off (%u BPM)",(unsigned)vm->workout->settings.profile.default_bpm);
+    else snprintf(hr,sizeof(hr),"Sensor Off");
     snprintf(info,sizeof(info),"%u min   /   %u kcal",vm->workout->settings.daily_time_goal_min,vm->workout->settings.daily_kcal_goal);
     for(int i=0;i<6;i++) {
-        const char *v=i==0 ? "Test sensor" : i==1 ? info : i==2 ? (b->flags&HIDE_KG ? "Hidden" : kg(buf,b->goal)) :
+        const char *v=i==0 ? hr : i==1 ? info : i==2 ? (b->flags&HIDE_KG ? "Hidden" : kg(buf,b->goal)) :
             b->flags&(1u<<(i-3)) ? "Off" : "On";
         fit_row(c,62,154+i*76,1156,66,names[i],NULL,f->row==i);
         label(c,915,176+i*76,20,COL_MINT,240,"%s",v);
@@ -371,9 +374,18 @@ static void fit_dialog(Canvas *c,const UiViewModel *vm) {
         ok=f->field==3 ? "Edit note" : f->field==2 ? "Toggle" : "Save";
     } else if(modal==RIDE_TOOLS) {
         center(c,640,98,30,COL_WHITE,"Ride controls");
+        char hr_opt[48];
+        if (vm->workout->settings.profile.enabled) {
+            snprintf(hr_opt, sizeof(hr_opt), "%s",
+                     vm->camera && vm->camera->running ? "Skip pulse check" : "Check pulse now");
+        } else if (vm->workout->settings.profile.default_bpm) {
+            snprintf(hr_opt, sizeof(hr_opt), "Assumed HR: %u BPM",
+                     (unsigned)vm->workout->settings.profile.default_bpm);
+        } else {
+            snprintf(hr_opt, sizeof(hr_opt), "Heartbeat sensor off");
+        }
         const char *options[]={f->minimal ? "Full dashboard" : "Focus mode",
-            !vm->workout->settings.profile.enabled ? "Pulse checks off in Profile" :
-            vm->camera && vm->camera->running ? "Skip pulse check" : "Check pulse now",
+            hr_opt,
             "Log effort",vm->workout->settings.sound_enabled ? "Mute sound" : "Enable sound",
             vm->workout->can_undo_skip ? "Undo last skip" : "No skip to undo",
             "Add 5 min","Add 10 min"};

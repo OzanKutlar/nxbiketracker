@@ -102,6 +102,10 @@ bool appletMainLoop(void) {
         now_ns += 100000000ULL;
         return step < 124;
     }
+    if (is("assumed-hr-ride")) {
+        now_ns += (step == 15) ? 180000000000ULL : 250000000ULL;
+        return step < 18;
+    }
     if (is("pulse-test") || is("pulse-touch")) {
         now_ns += 40000000ULL;
         return step < 15;
@@ -186,6 +190,21 @@ bool appletMainLoop(void) {
         now_ns += 150000000ULL;
         return step < 13;
     }
+    if (is("assumed-hr-ride")) {
+        assert(fake_ir_starts == 0);
+        FILE *sf = fopen("test_data/settings.ini", "rb");
+        assert(sf != NULL);
+        char sbuf[512] = {0};
+        size_t sn = fread(sbuf, 1, sizeof(sbuf) - 1, sf);
+        fclose(sf);
+        assert(sn > 0 && strstr(sbuf, "heartbeat=0") != NULL && strstr(sbuf, "default_bpm=121") != NULL);
+        FILE *hf = fopen("test_data/history.csv", "rb");
+        assert(hf != NULL);
+        char hbuf[512] = {0};
+        size_t hn = fread(hbuf, 1, sizeof(hbuf) - 1, hf);
+        fclose(hf);
+        assert(hn > 0 && strstr(hbuf, ",180,121,121,1") != NULL);
+    }
     if (is("activity-grid-and-manual-log")) {
         now_ns += 200000000ULL;
         return step < 19;
@@ -252,6 +271,12 @@ u64 padGetButtonsDown(const PadState *pad) {
         if (step == 6) return HidNpadButton_ZR;
         if (step == 7) return HidNpadButton_ZL;
         if (step == 12) return HidNpadButton_A;
+    }
+    if (is("assumed-hr-ride")) {
+        if (step == 2 || step == 4 || step == 6 || step == 8) return HidNpadButton_Down;
+        if (step == 3 || step == 5 || step == 7 || step == 9 || step == 10) return HidNpadButton_Right;
+        if (step == 11 || step == 16 || step == 17) return HidNpadButton_B;
+        if (step == 14) return HidNpadButton_ZR;
     }
     if (is("setup-start-complete")) {
         if (step == 2) return HidNpadButton_A; // Start Ride (default focus is START)
@@ -364,6 +389,10 @@ size_t hidGetTouchScreenStates(HidTouchScreenState *states, size_t count) {
     }
     if (is("pulse-touch") && step == 10) return emit_touch(states, count, 460, 600);
     if ((is("pulse-success") || is("pulse-isolation")) && step == 1) return emit_touch(states, count, 300, 452);
+    if (is("assumed-hr-ride")) {
+        if (step == 1) return emit_touch(states, count, 300, 452);
+        if (step == 12 || step == 13) return emit_touch(states, count, 360, 452);
+    }
     if (is("pulse-ride")) {
         if (step == 1) return emit_touch(states, count, 300, 452);
         if (step == 3) return emit_touch(states, count, 590, 186);
@@ -627,6 +656,11 @@ void workout_ui_test_record(const UiViewModel *vm, bool is_black) {
         if (is("pulse-success") && w->screen == SCREEN_SUMMARY) {
             assert(w->history.count == 1 && w->history.items[0].pulse.readings == 1);
             assert(w->history.items[0].pulse.kcal_tenths > 0);
+        }
+        if (is("assumed-hr-ride") && w->screen == SCREEN_SUMMARY) {
+            assert(w->pulse.assumed && w->pulse.bpm == 121 && w->pulse.readings == 1);
+            assert(w->history.count == 1 && w->history.items[0].pulse.readings == 1);
+            assert(w->history.items[0].pulse.mean_bpm == 121 && w->history.items[0].pulse.kcal_tenths > 0);
         }
         if (is("focus-loss-and-plus-guard")) {
             if (step == 7) assert(w->is_paused && w->total_active_ms == 6500ULL);
@@ -927,6 +961,7 @@ static void test_ui_targets(void) {
     assert(ui_hit_test(&vm, 90, 452, NULL) == UI_HIT_TOGGLE_SOUND);
     assert(ui_hit_test(&vm, 185, 452, NULL) == UI_HIT_CYCLE_SOUND_VOL);
     assert(ui_hit_test(&vm, 300, 452, NULL) == UI_HIT_HEARTBEAT);
+    assert(ui_hit_test(&vm, 360, 452, NULL) == UI_HIT_TOGGLE_HEARTBEAT);
     assert(ui_hit_test(&vm, 470, 452, NULL) == UI_HIT_TOGGLE_HAPTICS);
     // Live Home Screen activity grid controls (Monthly default)
     vm.activity_year = 2025; vm.activity_month = 10;
@@ -974,6 +1009,7 @@ static void test_ui_targets(void) {
     assert(ui_hit_test(&vm, 1100, 600, NULL) == UI_HIT_SUBVIEW_BACK);
     assert(ui_hit_test(&vm, 150, 185, &row) == UI_HIT_PROFILE_PLUS && row == PROFILE_CHECKS);
     assert(ui_hit_test(&vm, 500, 245, &row) == UI_HIT_PROFILE_PLUS && row == PROFILE_FORMULA);
+    assert(ui_hit_test(&vm, 590, 375, &row) == UI_HIT_PROFILE_PLUS && row == PROFILE_DEFAULT_HR);
     assert(ui_hit_test(&vm, 800, 600, NULL) == UI_HIT_NONE);
     IrCamera cam = {.running = true};
     vm.camera = &cam;

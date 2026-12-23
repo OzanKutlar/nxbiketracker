@@ -49,6 +49,19 @@ const char *heart_zone2_label(HeartZone zone) {
     }
 }
 
+void pulse_init_ride(RidePulse *r, const PulseProfile *p) {
+    if (!r) return;
+    *r = (RidePulse){0};
+    if (p && !p->enabled && p->default_bpm >= PULSE_MIN_BPM && p->default_bpm <= PULSE_MAX_BPM) {
+        r->assumed = true;
+        r->bpm = p->default_bpm;
+        r->peak_bpm = p->default_bpm;
+        r->bpm_sum = p->default_bpm;
+        r->readings = 1;
+        r->kcal_per_min = calories_rate(p, p->default_bpm);
+    }
+}
+
 bool pulse_take_prompt(RidePulse *r, uint64_t ms) {
     if (!r || ms < r->next_ms) return false;
     // Anchor to ride time. Collapse missed intervals into a single request.
@@ -59,6 +72,7 @@ bool pulse_take_prompt(RidePulse *r, uint64_t ms) {
 bool pulse_record(RidePulse *r, const PulseProfile *p, unsigned bpm, uint64_t ms) {
     if (!r || !p || !p->enabled || bpm < PULSE_MIN_BPM || bpm > PULSE_MAX_BPM ||
         r->readings == UINT16_MAX || (r->readings && ms <= r->accepted_ms)) return false;
+    r->assumed = false;
     r->accepted_ms = ms;
     r->bpm = (uint16_t)bpm;
     if (bpm > r->peak_bpm) r->peak_bpm = (uint16_t)bpm;
@@ -69,13 +83,18 @@ bool pulse_record(RidePulse *r, const PulseProfile *p, unsigned bpm, uint64_t ms
 }
 
 bool pulse_current(const RidePulse *r, uint64_t ms) {
-    return r && r->readings && ms >= r->accepted_ms && ms - r->accepted_ms < PULSE_VALID_MS;
+    if (!r || !r->readings) return false;
+    if (r->assumed) return true;
+    return ms >= r->accepted_ms && ms - r->accepted_ms < PULSE_VALID_MS;
 }
 
 void pulse_advance(RidePulse *r, uint64_t ms, uint64_t step_ms) {
-    if (!pulse_current(r, ms)) return;
-    uint64_t left = PULSE_VALID_MS - (ms - r->accepted_ms);
-    uint64_t covered = step_ms < left ? step_ms : left;
+    if (!pulse_current(r, ms) || step_ms == 0) return;
+    uint64_t covered = step_ms;
+    if (!r->assumed) {
+        uint64_t left = PULSE_VALID_MS - (ms - r->accepted_ms);
+        if (left < covered) covered = left;
+    }
     r->bpm_covered_ms += covered;
     r->bpm_weighted_ms += (uint64_t)r->bpm * covered;
     if (r->kcal_per_min > 0) {

@@ -237,7 +237,7 @@ bool fit_notify(Fitness *f,const WorkoutState *w,uint64_t now) {
 static uint32_t plan_id(const WorkoutSettings *s) {
     uint32_t fields[]={s->mode,s->main_min,s->slow_half_min,s->fast_half_min,
                        s->warmup_half_min,s->cooldown_half_min,s->profile.enabled,
-                       s->profile.age,s->profile.kg,s->profile.formula};
+                       s->profile.age,s->profile.kg,s->profile.formula,s->profile.default_bpm};
     return digest(fields,sizeof(fields));
 }
 
@@ -270,7 +270,7 @@ static bool restore(WorkoutState *w,const FitCheckpoint *p,uint64_t now) {
        p->imported!=w->history.lifetime.total_rides || p->signature!=plan_id(&w->settings) ||
        p->completed>WORKOUT_MAX_COMPLETED_EVENTS || p->session.pulses>FIT_POINTS ||
        p->session.checks>FIT_CHECKS || p->pulse.accepted_ms>p->active ||
-       p->pulse.bpm>PULSE_MAX_BPM || !isfinite(p->pulse.kcal) || !isfinite(p->pulse.kcal_per_min) ||
+       p->pulse.bpm>PULSE_MAX_BPM || (p->pulse.assumed && p->pulse.bpm<PULSE_MIN_BPM) || !isfinite(p->pulse.kcal) || !isfinite(p->pulse.kcal_per_min) ||
        p->pulse.kcal<0 || p->pulse.kcal>100000 || p->pulse.kcal_per_min<0 || p->pulse.kcal_per_min>1000)
         return false;
     if(!workout_start(w,now)) return false;

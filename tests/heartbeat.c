@@ -272,6 +272,24 @@ static void test_ride(void) {
     assert(workout_start(&w, 400000) && pulse_record(r, p, 120, 0));
     workout_tick(&w, 480000, 480);
     assert(w.screen == SCREEN_SUMMARY && w.history.items[0].pulse.covered_sec == 60);
+
+    // Assumed default HR when sensor is closed (enabled = false) spans entire ride (>2 min)
+    *p = (PulseProfile){.enabled = false, .formula = FORMULA_MALE, .age = 30, .kg = 70, .default_bpm = 120};
+    w.settings.main_min = 4;
+    w.settings.events_enabled = false;
+    assert(workout_start(&w, 500000));
+    assert(r->assumed && r->readings == 1 && r->bpm == 120 && !pulse_record(r, p, 140, 1000));
+    workout_tick(&w, 500000 + 180000, 680);
+    assert(pulse_current(r, w.total_active_ms) && r->covered_ms == 180000);
+    workout_toggle_pause(&w, 500000 + 180000);
+    workout_tick(&w, 500000 + 240000, 740);
+    assert(r->covered_ms == 180000);
+    workout_toggle_pause(&w, 500000 + 240000);
+    workout_tick(&w, 500000 + 300000, 800);
+    assert(w.screen == SCREEN_SUMMARY);
+    PulseSummary assumed_s = w.history.items[0].pulse;
+    assert(assumed_s.readings == 1 && assumed_s.mean_bpm == 120 && assumed_s.peak_bpm == 120);
+    assert(assumed_s.covered_sec == 240 && fabs((double)assumed_s.kcal_tenths / 10.0 - 4.0 * rate) < 0.15);
 }
 
 static void test_storage(void) {
@@ -283,13 +301,15 @@ static void test_storage(void) {
     const char old_settings[] = "version=1\nmain_min=30\n";
     assert(storage_settings_deserialize(&s, (const uint8_t *)old_settings, sizeof(old_settings) - 1));
     assert(!s.profile.enabled && !calories_ready(&s.profile));
-    s.profile = (PulseProfile){true, FORMULA_MALE, 38, 82};
+    s.profile = (PulseProfile){true, FORMULA_MALE, 38, 82, 132};
     uint8_t buf[STORAGE_HISTORY_BUF_SIZE];
     size_t n = 0;
     assert(storage_settings_serialize(&s, buf, STORAGE_SETTINGS_BUF_SIZE, &n));
     assert(storage_settings_deserialize(&restored, buf, n));
     assert(restored.profile.enabled && restored.profile.kg == 82 && restored.profile.age == 38);
-    assert(restored.profile.formula == FORMULA_MALE);
+    assert(restored.profile.formula == FORMULA_MALE && restored.profile.default_bpm == 132);
+    const char *bad_def = "version=1\ndefault_bpm=15\n";
+    assert(!storage_settings_deserialize(&restored, (const uint8_t *)bad_def, strlen(bad_def)));
     h.count = WORKOUT_MAX_HISTORY;
     h.items[0].pulse = (PulseSummary){950, 582, 134, 157, 10};
     for (int i = 1; i < WORKOUT_MAX_HISTORY; ++i) h.items[i] = h.items[0];

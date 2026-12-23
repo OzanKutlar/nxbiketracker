@@ -80,6 +80,7 @@ void workout_settings_clamp(WorkoutSettings *s) {
     if ((unsigned)p->formula > FORMULA_MALE) p->formula = FORMULA_UNSET;
     if (p->age < PROFILE_MIN_AGE || p->age > PROFILE_MAX_AGE) p->age = 0;
     if (p->kg < PROFILE_MIN_KG || p->kg > PROFILE_MAX_KG) p->kg = 0;
+    if (p->default_bpm < PULSE_MIN_BPM || p->default_bpm > PULSE_MAX_BPM) p->default_bpm = 0;
     if (s->daily_time_goal_min == 0u) s->daily_time_goal_min = 45u;
     s->daily_time_goal_min = clamp_u16(s->daily_time_goal_min, 5, 360);
     if (s->daily_kcal_goal == 0u) s->daily_kcal_goal = 300u;
@@ -635,7 +636,7 @@ bool workout_start(WorkoutState *w, uint64_t now_ms) {
     w->phase_index = 0;
     w->phase_remaining_ms = w->phases[0].duration_ms;
     w->total_active_ms = 0;
-    w->pulse = (RidePulse){0};
+    pulse_init_ride(&w->pulse, &w->settings.profile);
     w->last_ding_second = -1;
     w->is_running = true;
     w->is_paused = false;

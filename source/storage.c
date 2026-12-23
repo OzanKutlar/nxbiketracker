@@ -64,7 +64,7 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      "sound_enabled=%u\n"
                      "sound_volume=%u\n"
                      "haptics_enabled=%u\n"
-                     "heartbeat=%u\nformula=%u\nage=%u\nweight_kg=%u\n"
+                     "heartbeat=%u\nformula=%u\nage=%u\nweight_kg=%u\ndefault_bpm=%u\n"
                      "daily_time_goal_min=%u\ndaily_kcal_goal=%u\n",
                      (unsigned)cfg.mode,
                      (unsigned)cfg.main_min,
@@ -81,6 +81,7 @@ bool storage_settings_serialize(const WorkoutSettings *s, uint8_t *out, size_t c
                      cfg.haptics_enabled ? 1u : 0u,
                      cfg.profile.enabled ? 1u : 0u, (unsigned)cfg.profile.formula,
                      (unsigned)cfg.profile.age, (unsigned)cfg.profile.kg,
+                     (unsigned)cfg.profile.default_bpm,
                      (unsigned)cfg.daily_time_goal_min, (unsigned)cfg.daily_kcal_goal);
     if (n <= 0 || (size_t)n >= cap) return false;
     *out_size = (size_t)n;
@@ -171,6 +172,9 @@ static bool parse_settings_line(const char *line, size_t len, WorkoutSettings *p
     } else if (key_equals(key, klen, "weight_kg")) {
         if (!parse_u64(val, vlen, 3, &num) || (num && (num < PROFILE_MIN_KG || num > PROFILE_MAX_KG))) return false;
         p->kg = (uint16_t)num;
+    } else if (key_equals(key, klen, "default_bpm")) {
+        if (!parse_u64(val, vlen, 3, &num) || (num && (num < PULSE_MIN_BPM || num > PULSE_MAX_BPM))) return false;
+        p->default_bpm = (uint16_t)num;
     } else if (key_equals(key, klen, "daily_time_goal_min")) {
         if (!parse_u64(val, vlen, 3, &num) || num < ACTIVITY_MIN_TIME_GOAL_MIN || num > ACTIVITY_MAX_TIME_GOAL_MIN) return false;
         parsed->daily_time_goal_min = (uint16_t)num;
